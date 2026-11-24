@@ -1,0 +1,95 @@
+name: Spec change
+description: Propose a change to drive an OpenSpec proposal (spec-driven development).
+title: "[spec] "
+labels: ["spec"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is the input for an OpenSpec change (`/opsx:propose`).
+        Focus on **what** and **why**; the **how** belongs in the change's `design.md`.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: |
+        What problem or need does this address, and why does it matter now?
+        Describe the problem, not the solution. (→ `proposal.md` › Why)
+      placeholder: |
+        e.g. Users can't filter restaurant search results by price range, so they have to page through results that don't fit their budget.
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: |
+        What should be true once this is done? Describe observable behaviour, not implementation. (→ `proposal.md` › What Changes)
+      placeholder: |
+        e.g. The search tool accepts optional min/max budget parameters and returns only restaurants within that range.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: |
+        One scenario per criterion, in WHEN / THEN form. These map directly to `#### Scenario:` blocks in the delta specs.
+      value: |
+        #### Scenario: <short name>
+        - **WHEN** <condition or action>
+        - **THEN** <expected result>
+
+        #### Scenario: <short name>
+        - **WHEN** <condition or action>
+        - **THEN** <expected result>
+    validations:
+      required: true
+
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: Out of scope / non-goals
+      description: What is explicitly NOT part of this change?
+      placeholder: |
+        - e.g. Currency conversion
+        - e.g. Changes to result ranking
+    validations:
+      required: false
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints
+      description: |
+        Technical limits, dependencies, compatibility, or non-functional requirements (performance, rate limits, scraping etiquette, etc.). (→ `design.md`)
+      placeholder: |
+        - e.g. Must not increase the number of requests per search
+        - e.g. Keep the existing tool signature backwards compatible
+    validations:
+      required: false
+
+  - type: dropdown
+    id: capability-kind
+    attributes:
+      label: Capability impact
+      description: Does this introduce a new capability or modify an existing spec in `openspec/specs/`?
+      options:
+        - New capability
+        - Modifies existing capability
+        - Both
+        - Not sure
+    validations:
+      required: false
+
+  - type: input
+    id: capabilities
+    attributes:
+      label: Affected capabilities
+      description: Names of the capabilities/specs involved (kebab-case), if known.
+      placeholder: e.g. restaurant-search, restaurant-details
+    validations:
+      required: false
