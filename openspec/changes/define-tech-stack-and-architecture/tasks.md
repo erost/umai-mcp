@@ -2,73 +2,73 @@
 
 ## 1. Toolchain (mise)
 
-- [ ] 1.1 Pin exact tool versions in `mise.toml` (design D6): `python = "3.15.2"`, `uv = "0.13.9"`, `node = "26.13.1"`, `"npm:@fission-ai/openspec" = "2.1.1"` and `gh = "2.106.0"`. No `latest` and no partial versions. Add `[env] UV_PYTHON_DOWNLOADS = "never"`. Verify that `mise install` succeeds, that `python --version` and `uv --version` report the pinned versions, and that `grep -n latest mise.toml` finds nothing.
-- [ ] 1.2 Extend `.gitignore` for `.venv/`, `.ruff_cache/` and `.pyright/` if they're missing. Don't add a `.python-version` file. Verify with `git status` after `uv sync` (task 2.1) that no generated files show up.
+- [x] 1.1 Pin exact tool versions in `mise.toml` (design D6): `python = "3.15.2"`, `uv = "0.13.9"`, `node = "26.13.1"`, `"npm:@fission-ai/openspec" = "2.1.1"` and `gh = "2.106.0"`. No `latest` and no partial versions. Add `[env] UV_PYTHON_DOWNLOADS = "never"`. Verify that `mise install` succeeds, that `python --version` and `uv --version` report the pinned versions, and that `grep -n latest mise.toml` finds nothing.
+- [x] 1.2 Extend `.gitignore` for `.venv/`, `.ruff_cache/` and `.pyright/` if they're missing. Don't add a `.python-version` file. Verify with `git status` after `uv sync` (task 2.1) that no generated files show up.
 
 ## 2. Python project, quality configuration and mise tasks
 
-- [ ] 2.1 Create `pyproject.toml`:
+- [x] 2.1 Create `pyproject.toml`:
   - `version = "0.1.0"`, `requires-python = ">=3.15"` and the `uv_build` build backend.
   - Runtime dependencies `mcp>=2.3`, `httpx2>=2.16`, `selectolax>=1.0`, `pydantic>=2.14`, `pydantic-settings>=2.16` and `structlog>=26.1`.
   - A `dev` dependency group with `ruff>=0.17`, `pyright>=1.1.414`, `pytest>=9.2`, `pytest-cov>=7.1` and `syrupy>=7`.
   - A `tabelog-mcp` console script.
 
   Verify that `uv lock` creates `uv.lock`, `uv sync --locked` succeeds, and `uv run python --version` reports 3.15.2 (the mise interpreter).
-- [ ] 2.2 Configure ruff in `pyproject.toml` (design D8):
+- [x] 2.2 Configure ruff in `pyproject.toml` (design D8):
   - `target-version = "py315"`, or the fallback described under Risks in the design if it isn't accepted.
   - `select = ["ALL"]` with a commented ignore list and per-file relaxations for `tests/`.
   - `flake8-tidy-imports` banned-api for `mcp.server.fastmcp`, `mcp.server.sse`, `requests`, `httpx`, `aiohttp`, `urllib.request`, `bs4`, `lxml` and `parsel` (design D2–D4), each with a message naming the approved replacement.
 
   Verify that `uv run ruff check` flags a scratch file importing `httpx` and `bs4`, then delete that file.
-- [ ] 2.3 Configure the rest of the quality tooling:
+- [x] 2.3 Configure the rest of the quality tooling:
   - pyright: strict mode for Python 3.15, covering `src` and `tests`, requiring rule codes on ignore comments.
   - pytest: test paths, strict markers, a `live` marker deselected by default, and the anyio plugin.
   - coverage: `fail_under = 90`, omitting `__main__.py`.
 
   Verify that `uv run pyright` passes and that `uv run pytest --no-cov` runs. Exit code 5, meaning no tests were collected, is expected here. The coverage threshold is first enforced in task 3.6.
-- [ ] 2.4 Define the local mise tasks in `mise.toml` (design D7): `setup`, `fmt`, `lint`, `typecheck`, `test`, `check` and `run`. Verify that `mise run setup`, `mise run lint` and `mise run typecheck` pass. `mise run test` and `mise run check` start passing at task 3.6.
+- [x] 2.4 Define the local mise tasks in `mise.toml` (design D7): `setup`, `fmt`, `lint`, `typecheck`, `test`, `check` and `run`. Verify that `mise run setup`, `mise run lint` and `mise run typecheck` pass. `mise run test` and `mise run check` start passing at task 3.6.
 
 ## 3. Application skeleton
 
-- [ ] 3.1 Create the layered package layout from design D5:
-  - `src/tabelog_mcp/{__init__,__main__,config,logging,server}.py`
+- [x] 3.1 Create the layered package layout from design D5:
+  - `src/tabelog_mcp/{__init__,__main__,config,log,server}.py`
   - `tools/__init__.py`
   - `tabelog/{__init__,client,models,text}.py`
   - `tabelog/parsers/__init__.py`
   - `tests/{unit,fixtures/html,live}/`
 
   Verify that `uv run python -c "import tabelog_mcp"` succeeds.
-- [ ] 3.2 Implement `config.py` with a pydantic-settings `Settings` class, using the `TABELOG_MCP_` env prefix. Fields: `transport` (`stdio` or `streamable-http`), `host`, `port`, `allowed_hosts`, `log_level` and `log_format`. Add unit tests covering the defaults, env overrides and rejection of invalid transports. Verify that `uv run pytest tests/unit/test_config.py --no-cov` passes.
-- [ ] 3.3 Implement `logging.py` with structlog writing to stderr only: JSON when not on a TTY, console output on a TTY (design D10). Add a unit test asserting that nothing is written to stdout. Verify that `uv run pytest tests/unit/test_logging.py --no-cov` passes.
-- [ ] 3.4 Implement `server.py` to build an `MCPServer` named `tabelog-mcp` with no tools. Implement `__main__.py` to run the server with the configured transport, passing explicit `TransportSecuritySettings` for Streamable HTTP (design D9). Add a unit test that connects to the server in memory using the SDK's client session, and asserts that initialization succeeds and the tool list is empty. Verify that `uv run pytest tests/unit/test_server.py --no-cov` passes and that `mise run run` starts the server.
-- [ ] 3.5 Implement the NFKC normalisation helper in `tabelog/text.py`. Leave `client.py` as a stub with a documented `httpx2.AsyncClient` factory (base URL, timeouts, User-Agent). Unit-test the helper with full-width and half-width Japanese and ASCII samples, and test the client factory using `httpx2.MockTransport`. Verify that `uv run pytest tests/unit/test_text.py tests/unit/test_client.py --no-cov` passes.
-- [ ] 3.6 Verify the full quality gate on the finished skeleton: `mise run test` passes with coverage at or above 90%, and `mise run check` passes.
+- [x] 3.2 Implement `config.py` with a pydantic-settings `Settings` class, using the `TABELOG_MCP_` env prefix. Fields: `transport` (`stdio` or `streamable-http`), `host`, `port`, `allowed_hosts`, `allowed_origins`, `log_level` and `log_format`. Add unit tests covering the defaults, env overrides and rejection of invalid transports. Verify that `uv run pytest tests/unit/test_config.py --no-cov` passes.
+- [x] 3.3 Implement `log.py` with structlog writing to stderr only: JSON when not on a TTY, console output on a TTY (design D10). Add a unit test asserting that nothing is written to stdout. Verify that `uv run pytest tests/unit/test_logging.py --no-cov` passes.
+- [x] 3.4 Implement `server.py` to build an `MCPServer` named `tabelog-mcp` with no tools. Implement `__main__.py` to run the server with the configured transport, passing explicit `TransportSecuritySettings` for Streamable HTTP (design D9). Add a unit test that connects to the server in memory using the SDK's client session, and asserts that initialization succeeds and the tool list is empty. Verify that `uv run pytest tests/unit/test_server.py --no-cov` passes and that `mise run run` starts the server.
+- [x] 3.5 Implement the NFKC normalisation helper in `tabelog/text.py`. Leave `client.py` as a stub with a documented `httpx2.AsyncClient` factory (base URL, timeouts, User-Agent). Unit-test the helper with full-width and half-width Japanese and ASCII samples, and test the client factory using `httpx2.MockTransport`. Verify that `uv run pytest tests/unit/test_text.py tests/unit/test_client.py --no-cov` passes.
+- [x] 3.6 Verify the full quality gate on the finished skeleton: `mise run test` passes with coverage at or above 90%, and `mise run check` passes.
 
 ## 4. Local enforcement and dependency updates
 
-- [ ] 4.1 Wire the git pre-commit hook using `mise generate git-pre-commit --task lint`, installed by `mise run setup`. Verify that committing a badly formatted file is rejected.
+- [x] 4.1 Wire the git pre-commit hook using `mise generate git-pre-commit --task lint`, installed by `mise run setup`. Verify that committing a badly formatted file is rejected.
 - [ ] 4.2 Add `.github/dependabot.yml` with weekly, grouped updates for the `uv`, `docker` and `github-actions` ecosystems (design D12). Verify that the file passes GitHub's schema, with no errors shown under Insights → Dependency graph → Dependabot after the PR is opened.
 
 ## 5. Container
 
-- [ ] 5.1 Write a multi-stage `Dockerfile` and a `.dockerignore` (design D9):
+- [x] 5.1 Write a multi-stage `Dockerfile` and a `.dockerignore` (design D9):
   - Builder: `python:3.15.2-slim` with uv copied from `ghcr.io/astral-sh/uv:0.13.9`, running `uv sync --locked --no-dev --compile-bytecode`, with a cached dependency layer.
   - Runtime: `python:3.15.2-slim` as a non-root user, with OCI labels from build arguments, defaulting to Streamable HTTP on port 8000.
 
   Add a `docker:build` mise task. Verify that `mise run docker:build` succeeds and that `docker run --rm --entrypoint id <image>` reports a non-root user.
-- [ ] 5.2 Add a `docker:smoke` mise task that takes the image from `IMAGE`, defaulting to the local build. For Streamable HTTP, it runs the container and sends an MCP `initialize` request to `/mcp`. For stdio, it runs `docker run -i -e TABELOG_MCP_TRANSPORT=stdio` and pipes in an `initialize` JSON-RPC message. Verify that `mise run docker:smoke` passes, with both transports returning a valid initialize result.
+- [x] 5.2 Add a `docker:smoke` mise task (`scripts/smoke.py`) that takes the image from `IMAGE`, defaulting to the local build. It connects with the SDK's `Client` (design D7): over Streamable HTTP to the running container's `/mcp`, and over stdio through `docker run -i -e TABELOG_MCP_TRANSPORT=stdio`. Verify that `mise run docker:smoke` passes, with both transports reporting server `tabelog-mcp` and no tools.
 
 ## 6. CI/CD (GitHub Actions)
 
 - [ ] 6.1 Add `.github/workflows/ci.yml` (design D13). It triggers on `pull_request` and pushes to `main`, with per-ref concurrency and `contents: read`. Job `check` runs `mise run check`, and job `image` runs `mise run docker:build` then `mise run docker:smoke`. Both use `jdx/mise-action`, with uv and buildx caching, and every action is pinned to a full commit SHA. Verify that both jobs pass on this change's implementation PR.
-- [ ] 6.2 Add a `release:verify` mise task. It fails unless `GITHUB_REF_NAME` (or a `TAG` override) equals `v` plus `uv version --short`, and the tagged commit is an ancestor of `origin/main`. Verify locally that `TAG=v0.1.0 mise run release:verify` passes on `main`, and that `TAG=v9.9.9` fails.
-- [ ] 6.3 Add a `docker:publish` mise task using `docker buildx build`:
+- [x] 6.2 Add a `release:verify` mise task. It fails unless `GITHUB_REF_NAME` (or a `TAG` override) equals `v` plus `uv version --short`, and the tagged commit is an ancestor of `origin/main`. Verify locally that `TAG=v0.1.0 mise run release:verify` passes on `main`, and that `TAG=v9.9.9` fails.
+- [x] 6.3 Add a `docker:publish` mise task using `docker buildx build`:
   - Platforms `linux/amd64,linux/arm64`, with provenance and SBOM attestations, OCI labels, and the `type=gha` cache when running in CI.
   - Tags `ghcr.io/erost/tabelog-mcp:X.Y.Z` and `:X.Y`. No `latest`.
   - Push only when `PUSH=true`.
 
   Verify locally that `PUSH=false mise run docker:publish` builds both platforms without pushing.
-- [ ] 6.4 Add `.github/workflows/release.yml`, triggered only by tags matching `v[0-9]+.[0-9]+.[0-9]+`:
+- [x] 6.4 Add `.github/workflows/release.yml`, triggered only by tags matching `v[0-9]+.[0-9]+.[0-9]+`:
   - Job `verify` runs `mise run release:verify` and `mise run check`.
   - Job `publish` needs `verify` and has `packages: write`. It logs in to GHCR with `GITHUB_TOKEN`, sets up QEMU and buildx, runs `PUSH=true mise run docker:publish`, then runs `mise run docker:smoke` with `IMAGE` set to the published tag.
 
@@ -76,7 +76,7 @@
 
 ## 7. Codified guidelines
 
-- [ ] 7.1 Write `AGENTS.md` (design D11) covering:
+- [x] 7.1 Write `AGENTS.md` (design D11) covering:
   - The stack table with versions, and the repo layout and layering rule (`tools → tabelog`, parsers are pure).
   - The banned APIs and their replacements.
   - The rule that every parser ships with an HTML fixture and a snapshot test.
@@ -86,8 +86,8 @@
   - The CI/CD and release process (version bump PR, merge, `vX.Y.Z` tag), and the branch-protection note.
 
   Add `CLAUDE.md` containing `@AGENTS.md`. Verify that every command listed in AGENTS.md runs as written.
-- [ ] 7.2 Add a concise stack summary to the `context` field of `openspec/config.yaml`: language, SDK, HTTP client, parser, layout, quality gates, and CI/CD through mise tasks. Verify that `openspec instructions proposal --change define-tech-stack-and-architecture --json` shows the new context.
-- [ ] 7.3 Extend `README.md` with quick start sections:
+- [x] 7.2 Add a concise stack summary to the `context` field of `openspec/config.yaml`: language, SDK, HTTP client, parser, layout, quality gates, and CI/CD through mise tasks. Verify that `openspec instructions proposal --change define-tech-stack-and-architecture --json` shows the new context.
+- [x] 7.3 Extend `README.md` with quick start sections:
   - Development: `mise install`, `mise run setup`, `mise run check`.
   - Running with Docker, using both transports, from a local build or `ghcr.io/erost/tabelog-mcp:<version>`.
   - Releasing.
