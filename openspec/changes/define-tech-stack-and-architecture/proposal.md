@@ -2,7 +2,7 @@
 
 ## Why
 
-tabelog-mcp is a fresh project with no agreed language, frameworks, repository layout or code guidelines. Agents and contributors need a single, unambiguous and current baseline before any feature work starts, so that every later change builds on the same stack and the same quality gates (GitHub issue #1).
+tabelog-mcp is a fresh project with no agreed language, frameworks, repository layout, code guidelines or delivery pipeline. Agents and contributors need a single, unambiguous and current baseline before any feature work starts, so that every later change builds on the same stack, the same quality gates and the same release path (GitHub issue #1).
 
 ## What Changes
 
@@ -14,11 +14,14 @@ tabelog-mcp is a fresh project with no agreed language, frameworks, repository l
   - `pydantic` v2 for models and `pydantic-settings` for configuration.
   - `uv` with the `uv_build` backend for packaging and locking.
 - Agree a `src/` repository layout that keeps the Tabelog scraping and parsing layer separate from the MCP tool layer.
-- Install toolchain runtimes and CLIs with mise. Python libraries and dev tools are managed by uv in `pyproject.toml` and `uv.lock`, following Python best practice.
+- Install toolchain runtimes and CLIs (Python, uv, Node, OpenSpec, gh) with mise, pinned to exact versions, never `latest`. mise is the only source of the Python version. Python libraries and dev tools are managed by uv in `pyproject.toml` and `uv.lock`, following Python best practice.
 - Codify and enforce code quality at repo level:
   - ruff for lint and format, pyright in strict mode, pytest with a coverage threshold, and syrupy snapshots over saved HTML fixtures.
-  - mise tasks as the single entry point, a git pre-commit hook, and a GitHub Actions CI gate.
-- Add a multi-stage Docker build: uv in the builder stage, a slim Python 3.15 runtime, and a non-root user. It supports both stdio and Streamable HTTP transports.
+  - mise tasks as the single entry point, used identically by developers, the git pre-commit hook and CI.
+- Add a multi-stage Docker build: uv in the builder stage, a pinned slim Python 3.15.2 runtime, and a non-root user. It supports both stdio and Streamable HTTP transports.
+- Add CI/CD on GitHub Actions, where every workflow step that does project work calls a mise task:
+  - **Pull requests and `main`:** lint, typecheck, test, build the image and smoke-test it. Nothing is published.
+  - **Version tags (`vX.Y.Z`) only:** re-run the checks, verify the tag matches the project version, then publish a multi-arch image to GHCR.
 - Write the decisions down where agents read them: `AGENTS.md` (plus a `CLAUDE.md` pointer), the `context` field of `openspec/config.yaml`, and the README.
 - Add automated dependency updates (Dependabot), so the stack stays current after day one.
 - Add a minimal server entry point with no tools, so that the Docker image, CI and the test harness can all be exercised. No Tabelog features are implemented. That is explicitly out of scope.
@@ -27,7 +30,7 @@ tabelog-mcp is a fresh project with no agreed language, frameworks, repository l
 
 ### New Capabilities
 
-None. This change sets up tooling, project structure and documentation only. It introduces no user-facing or system behaviour that a spec would describe, so the change sets `skip_specs: true`. The first feature change will introduce the first capability (for example `restaurant-search`).
+None. This change sets up tooling, project structure, delivery pipeline and documentation only. It introduces no user-facing or system behaviour that a spec would describe, so the change sets `skip_specs: true`. The first feature change will introduce the first capability (for example `restaurant-search`).
 
 ### Modified Capabilities
 
@@ -36,16 +39,23 @@ None. `openspec/specs/` is empty.
 ## Impact
 
 - **New files:**
-  - `pyproject.toml`, `uv.lock` and `.python-version`
+  - `pyproject.toml` and `uv.lock`
   - `src/tabelog_mcp/` skeleton, `tests/`
   - `Dockerfile`, `.dockerignore`
-  - `.github/workflows/ci.yml`, `.github/dependabot.yml`
+  - `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/dependabot.yml`
   - `AGENTS.md`, `CLAUDE.md`
 - **Modified files:**
-  - `mise.toml`: adds Python and uv, pins exact versions, and defines tasks.
+  - `mise.toml`: adds Python, uv and gh, pins every tool to an exact version, and defines the tasks.
   - `openspec/config.yaml`: adds project context.
-  - `README.md`: adds a development and run section.
+  - `README.md`: adds development, run and release sections.
   - `.gitignore`: small additions.
-- **Dependencies:** runtime dependencies are `mcp`, `httpx2`, `selectolax`, `pydantic-settings` and `structlog`. Dev dependencies are `ruff`, `pyright`, `pytest`, `pytest-cov` and `syrupy`.
-- **Process:** every future change must pass `mise run check` locally and in CI before merge.
-- **Out of scope:** any Tabelog tool or feature, scraping logic, and deployment or hosting.
+- **Dependencies:**
+  - Runtime: `mcp`, `httpx2`, `selectolax`, `pydantic`, `pydantic-settings` and `structlog`.
+  - Dev: `ruff`, `pyright`, `pytest`, `pytest-cov` and `syrupy`.
+- **Registry:** container images are published to `ghcr.io/erost/tabelog-mcp`, from version tags only.
+- **Process:**
+  - Every pull request must pass CI before merge.
+  - A release is cut by bumping the version in `pyproject.toml`, merging, and pushing a matching `vX.Y.Z` tag.
+- **Out of scope:**
+  - Any Tabelog tool or feature, and scraping logic.
+  - Running or hosting the published image anywhere.
