@@ -47,21 +47,21 @@
 ## 4. Local enforcement and dependency updates
 
 - [x] 4.1 Wire the git pre-commit hook using `mise generate git-pre-commit --task lint`, installed by `mise run setup`. Verify that committing a badly formatted file is rejected.
-- [ ] 4.2 Add `.github/dependabot.yml` with weekly, grouped updates for the `uv`, `docker` and `github-actions` ecosystems (design D12). Verify that the file passes GitHub's schema, with no errors shown under Insights → Dependency graph → Dependabot after the PR is opened.
+- [ ] 4.2 Add `.github/dependabot.yml` with weekly, grouped updates for the `uv` and `github-actions` ecosystems (design D12; Docker base versions come from `mise.toml`). Verify that the file passes GitHub's schema, with no errors shown under Insights → Dependency graph → Dependabot after the PR is opened.
 
 ## 5. Container
 
 - [x] 5.1 Write a multi-stage `Dockerfile` and a `.dockerignore` (design D9):
-  - Builder: `python:3.15.2-slim` with uv copied from `ghcr.io/astral-sh/uv:0.13.9`, running `uv sync --locked --no-dev --compile-bytecode`, with a cached dependency layer.
-  - Runtime: `python:3.15.2-slim` as a non-root user, with OCI labels from build arguments, defaulting to Streamable HTTP on port 8000.
+  - Builder: `python:<PYTHON_VERSION>-slim` with uv copied from `ghcr.io/astral-sh/uv:<UV_VERSION>`, both versions passed from `mise current` by the mise tasks, running `uv sync --locked --no-dev --compile-bytecode`, with a cached dependency layer.
+  - Runtime: `python:<PYTHON_VERSION>-slim` as a non-root user with `tini` as PID 1, OCI labels from build arguments, defaulting to Streamable HTTP on port 8000.
 
   Add a `docker:build` mise task. Verify that `mise run docker:build` succeeds and that `docker run --rm --entrypoint id <image>` reports a non-root user.
-- [x] 5.2 Add a `docker:smoke` mise task (`scripts/smoke.py`) that takes the image from `IMAGE`, defaulting to the local build. It connects with the SDK's `Client` (design D7): over Streamable HTTP to the running container's `/mcp`, and over stdio through `docker run -i -e TABELOG_MCP_TRANSPORT=stdio`. Verify that `mise run docker:smoke` passes, with both transports reporting server `tabelog-mcp` and no tools.
+- [x] 5.2 Add a `docker:smoke` mise task (`scripts/smoke.py`) that takes the image from `IMAGE`, defaulting to the local build. It connects with the SDK's `Client` (design D7): over Streamable HTTP to the running container's `/mcp`, and over stdio through `docker run -i -e TABELOG_MCP_TRANSPORT=stdio`. It also checks that `docker stop` ends each transport with SIGTERM, and prints a failed container's logs. Verify that `mise run docker:smoke` passes, with both transports reporting server `tabelog-mcp` and no tools.
 
 ## 6. CI/CD (GitHub Actions)
 
-- [x] 6.1 Add `.github/workflows/ci.yml` (design D13). It triggers on `pull_request` and pushes to `main`, with per-ref concurrency and `contents: read`. Job `check` runs `mise run check`, and job `image` runs `mise run docker:build` then `mise run docker:smoke`. Both use `jdx/mise-action`, with uv and buildx caching, and every action is pinned to a full commit SHA. Verify that both jobs pass on this change's implementation PR.
-- [x] 6.2 Add a `release:verify` mise task. It fails unless `GITHUB_REF_NAME` (or a `TAG` override) equals `v` plus `uv version --short`, and the tagged commit is an ancestor of `origin/main`. Verify locally that `TAG=v0.1.0 mise run release:verify` passes on `main`, and that `TAG=v9.9.9` fails.
+- [x] 6.1 Add `.github/workflows/ci.yml` (design D13). It triggers on `pull_request` and pushes to `main`, with per-ref concurrency (cancelling only superseded pull request runs) and `contents: read`. Job `check` runs `mise run check`, and job `image` runs `mise run docker:build` then `mise run docker:smoke`. Both use `jdx/mise-action`, with uv and buildx caching, and every action is pinned to a full commit SHA. Verify that both jobs pass on this change's implementation PR.
+- [x] 6.2 Add a `release:verify` mise task. It fails unless `GITHUB_REF_NAME` (or a `TAG` override) equals `v` plus `uv version --short`, and the tagged commit is an ancestor of `origin/main`. A tag that doesn't exist fails; `COMMIT=<rev>` checks a commit before tagging. Verify locally that `TAG=v0.1.0 COMMIT=origin/main mise run release:verify` passes, and that `TAG=v9.9.9`, and `TAG=v0.1.0` with no such tag, fail.
 - [x] 6.3 Add a `docker:publish` mise task using `docker buildx build`:
   - Platforms `linux/amd64,linux/arm64`, with provenance and SBOM attestations, OCI labels, and the `type=gha` cache when running in CI.
   - Tags `ghcr.io/erost/tabelog-mcp:X.Y.Z` and `:X.Y`. No `latest`.
@@ -70,7 +70,7 @@
   Verify locally that `PUSH=false mise run docker:publish` builds both platforms without pushing.
 - [x] 6.4 Add `.github/workflows/release.yml`, triggered only by tags matching `v[0-9]+.[0-9]+.[0-9]+`:
   - Job `verify` runs `mise run release:verify` and `mise run check`.
-  - Job `publish` needs `verify` and has `packages: write`. It logs in to GHCR with `GITHUB_TOKEN`, sets up QEMU and buildx, runs `PUSH=true mise run docker:publish`, then runs `mise run docker:smoke` with `IMAGE` set to the published tag.
+  - Job `publish` needs `verify` and has `packages: write`. It logs in to GHCR with `GITHUB_TOKEN` and sets up QEMU and buildx. It runs `mise run docker:build` and `mise run docker:smoke` for each of `linux/amd64` and `linux/arm64`, then `PUSH=true mise run docker:publish`, then `mise run docker:smoke` with `IMAGE` set to the published tag.
 
   Actions are SHA-pinned. Verify with `actionlint` (run via `mise x actionlint@<pinned> -- actionlint`) that both workflows are valid.
 

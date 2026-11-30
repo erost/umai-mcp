@@ -1,4 +1,5 @@
-# Keeps the stack current (design D12). mise.toml pins are bumped by hand.
+# Keeps the stack current (design D12). mise.toml pins, which also set the
+# Docker base images (python, uv), are bumped by hand.
 version: 2
 updates:
   - package-ecosystem: uv
@@ -7,14 +8,6 @@ updates:
       interval: weekly
     groups:
       python:
-        update-types: [minor, patch]
-
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
-    groups:
-      docker:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions

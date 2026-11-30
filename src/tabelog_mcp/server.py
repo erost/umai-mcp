@@ -22,6 +22,6 @@ def transport_security(settings: Settings) -> TransportSecuritySettings:
     """DNS-rebinding protection for the HTTP transport, always enabled (design D9)."""
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=list(settings.allowed_hosts),
-        allowed_origins=list(settings.allowed_origins),
+        allowed_hosts=settings.allowed_hosts,
+        allowed_origins=settings.allowed_origins,
     )

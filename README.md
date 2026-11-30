@@ -56,8 +56,9 @@ See [AGENTS.md](AGENTS.md) for the stack, conventions and all tasks.
 ## Releasing
 
 1. Bump `version` in `pyproject.toml` in a pull request and merge it.
-2. Tag the merge commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-3. The `release` workflow verifies the tag and publishes the image to GHCR.
+2. Optionally dry-run the checks first: `TAG=v0.1.0 COMMIT=origin/main mise run release:verify`.
+3. Tag the merge commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+4. The `release` workflow verifies the tag, builds and smoke-tests the image for each platform, and only then publishes it to GHCR.
 
 ## License
 

@@ -41,27 +41,31 @@ description = "Run the MCP server locally (configure with TABELOG_MCP_* env vars
 run = "uv run --locked tabelog-mcp"
 
 [tasks."docker:build"]
-description = "Build the image for the local platform (IMAGE, default tabelog-mcp:dev)"
+description = "Build the image for one platform (IMAGE, default tabelog-mcp:dev; PLATFORM, default native)"
 run = '''
 set -eu
 cache=""
 if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
   cache="--cache-from type=gha --cache-to type=gha,mode=max"
 fi
-docker buildx build --load $cache \
+platform=""
+if [ -n "${PLATFORM:-}" ]; then platform="--platform $PLATFORM"; fi
+docker buildx build --load $cache $platform \
+  --build-arg PYTHON_VERSION="$(mise current python)" \
+  --build-arg UV_VERSION="$(mise current uv)" \
   --build-arg VERSION="$(uv version --short)" \
   --build-arg REVISION="$(git rev-parse HEAD)" \
   --tag "${IMAGE:-tabelog-mcp:dev}" .
 '''
 
 [tasks."docker:smoke"]
-description = "Smoke-test an image over stdio and Streamable HTTP (IMAGE, default tabelog-mcp:dev)"
+description = "Smoke-test an image over stdio and Streamable HTTP (IMAGE, default tabelog-mcp:dev; PLATFORM optional)"
 run = "uv run --locked python scripts/smoke.py"
 
 # --- Release (design D13): only version tags publish ---
 
 [tasks."release:verify"]
-description = "Fail unless TAG/GITHUB_REF_NAME is v<project version> and the tagged commit is on RELEASE_BRANCH (default origin/main)"
+description = "Fail unless TAG/GITHUB_REF_NAME is v<project version> and the tagged commit (or COMMIT, before tagging) is on RELEASE_BRANCH (default origin/main)"
 run = '''
 set -eu
 tag="${TAG:-${GITHUB_REF_NAME:-}}"
@@ -73,7 +77,12 @@ expected="v$(uv version --short)"
 if [ "$tag" != "$expected" ]; then
   echo "release:verify: tag $tag does not match project version $expected (pyproject.toml)" >&2; exit 1
 fi
-commit="$(git rev-parse --verify --quiet "$tag^{commit}" || git rev-parse HEAD)"
+if [ -n "${COMMIT:-}" ]; then
+  # Dry run before tagging: check the commit that is about to be tagged.
+  commit="$(git rev-parse --verify "$COMMIT^{commit}")"
+elif ! commit="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")"; then
+  echo "release:verify: tag $tag not found (create it first, or set COMMIT=<rev> to check before tagging)" >&2; exit 1
+fi
 if ! git merge-base --is-ancestor "$commit" "$branch"; then
   echo "release:verify: $commit is not on $branch" >&2; exit 1
 fi
@@ -95,6 +104,8 @@ fi
 docker buildx build $output $cache \
   --platform linux/amd64,linux/arm64 \
   --provenance=mode=max --sbom=true \
+  --build-arg PYTHON_VERSION="$(mise current python)" \
+  --build-arg UV_VERSION="$(mise current uv)" \
   --build-arg VERSION="$version" \
   --build-arg REVISION="${GITHUB_SHA:-$(git rev-parse HEAD)}" \
   --tag "$repo:$version" \

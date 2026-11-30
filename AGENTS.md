@@ -18,7 +18,7 @@ behind them are in `openspec/changes/define-tech-stack-and-architecture/design.m
 | Lint / format | ruff (`select = ["ALL"]`) | |
 | Types | pyright, strict | |
 | Tests | pytest, pytest-cov (≥ 90 %), syrupy, anyio | |
-| Toolchain | mise (`mise.toml`) | Exact versions only, never `latest` or partial versions. |
+| Toolchain | mise (`mise.toml`) | Exact versions only, never `latest` or partial versions. Also sets the Docker base images' Python and uv versions. |
 
 ## Banned APIs (enforced by ruff `TID251`)
 
@@ -71,9 +71,9 @@ Everything goes through mise tasks; CI runs the same ones.
 | `mise run test` | pytest with coverage gate (extra args go to pytest) |
 | `mise run check` | lint + typecheck + test |
 | `mise run run` | Run the server locally (stdio by default) |
-| `mise run docker:build` | Build the image `tabelog-mcp:dev` |
+| `mise run docker:build` | Build the image `tabelog-mcp:dev` (`PLATFORM=` for another platform) |
 | `mise run docker:smoke` | Smoke-test an image over both transports (`IMAGE=...`) |
-| `mise run release:verify` | Check a release tag (`TAG=vX.Y.Z`) |
+| `mise run release:verify` | Check a release tag (`TAG=vX.Y.Z`; add `COMMIT=<rev>` before tagging) |
 | `mise run docker:publish` | Multi-arch build; pushes only with `PUSH=true` (CI) |
 
 **Run `mise run check` before considering any change finished.**
@@ -87,7 +87,7 @@ Everything goes through mise tasks; CI runs the same ones.
 ## CI/CD
 
 - `ci.yml` runs on pull requests and `main`: `check`, `docker:build`, `docker:smoke`. It never publishes.
-- `release.yml` runs only on `vX.Y.Z` tags: `release:verify`, `check`, then publishes
+- `release.yml` runs only on `vX.Y.Z` tags: `release:verify`, `check`, build and smoke-test each platform, then publishes
   `ghcr.io/erost/tabelog-mcp:X.Y.Z` and `:X.Y` (amd64 + arm64, provenance + SBOM). There is no `latest` tag.
 - Releasing: bump `version` in `pyproject.toml` in a PR, merge, then tag the merge commit `vX.Y.Z` and push the tag.
 - Workflows only set up the environment; project logic belongs in mise tasks.
