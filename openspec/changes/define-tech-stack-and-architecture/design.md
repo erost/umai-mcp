@@ -2,27 +2,30 @@
 
 ## Context
 
-The repo is empty apart from the README, a GitHub Python `.gitignore`, OpenSpec scaffolding and the issue templates. `mise.toml` only installs Node and OpenSpec (`latest`). See proposal.md (Why) for motivation.
+The repo is empty apart from the README, a GitHub Python `.gitignore`, OpenSpec scaffolding and the issue templates. `mise.toml` only installs Node (pinned) and OpenSpec (`latest`). See proposal.md (Why) for motivation.
 
 Constraints from issue #1:
 - The MCP server runs in Docker.
 - mise installs tools, and libraries follow the language's own best practice.
 - Tabelog has no API, so all data comes from HTML pages, often in Japanese.
 
-Versions were checked against PyPI and python.org on 2026-11-24:
+Versions were checked against PyPI, python.org and the mise registry on 2026-11-24 and 2026-11-30. Every version below is pinned exactly in `mise.toml` or resolved in `uv.lock`. None is `latest`.
 
-| Component | Version | Notes |
-|---|---|---|
-| Python | 3.15.2 | Latest stable (3.15.0 released 2026-10). Every key dependency ships `cp315` wheels. |
-| uv | 0.13.9 | Package manager, lockfile, and `uv_build` backend. |
-| mcp | 2.3.0 | v2 SDK. `MCPServer` replaces v1 `FastMCP`, which now raises on import. |
-| httpx2 | 2.16.2 | Pydantic-maintained successor to httpx, used by `mcp` itself. `httpx` 0.28 has had no release since 2024 and is still beta. |
-| selectolax | 1.0.2 | Lexbor HTML5 parser with CSS selectors. |
-| pydantic / pydantic-settings | 2.14 / 2.16 | Models and environment-driven config. |
-| structlog | 26.1 | Structured logging. |
-| ruff | 0.17.6 | Lint and format. |
-| pyright | 1.1.414 | Type checking, strict mode. |
-| pytest / pytest-cov / syrupy | 9.2 / latest / 7.0 | Tests, coverage, snapshots. |
+| Component | Version | Where pinned | Notes |
+|---|---|---|---|
+| Python | 3.15.2 | mise, Docker base image | Latest stable (3.15.0 released 2026-10). Every key dependency ships `cp315` wheels. |
+| uv | 0.13.9 | mise, Docker builder | Package manager, lockfile, and `uv_build` backend. |
+| Node | 26.13.1 | mise | Needed by OpenSpec. |
+| OpenSpec | 2.1.1 | mise | Replaces the current `latest`. |
+| gh | 2.106.0 | mise | GitHub CLI for local work. |
+| mcp | 2.3.0 | uv.lock | v2 SDK. `MCPServer` replaces v1 `FastMCP`, which now raises on import. |
+| httpx2 | 2.16.2 | uv.lock | Pydantic-maintained successor to httpx, used by `mcp` itself. `httpx` 0.28 has had no release since 2024 and is still beta. |
+| selectolax | 1.0.2 | uv.lock | Lexbor HTML5 parser with CSS selectors. |
+| pydantic / pydantic-settings | 2.14.4 / 2.16.3 | uv.lock | Models and environment-driven config. |
+| structlog | 26.1.0 | uv.lock | Structured logging. |
+| ruff | 0.17.6 | uv.lock | Lint and format. |
+| pyright | 1.1.414 | uv.lock | Type checking, strict mode. |
+| pytest / pytest-cov / syrupy | 9.2.0 / 7.1.0 / 7.0.3 | uv.lock | Tests, coverage, snapshots. |
 
 ## Goals / Non-Goals
 
@@ -30,14 +33,16 @@ Versions were checked against PyPI and python.org on 2026-11-24:
 - One unambiguous answer for "which tool or library do I use for X", written where agents read it.
 - Every quality rule is enforced by a command that fails. None of it relies on convention alone.
 - The same commands run locally, in the git hook, and in CI (`mise run <task>`).
-- Exact, reproducible toolchain: pinned mise tools and a committed `uv.lock`.
+- Exact, reproducible toolchain: pinned mise tools, a pinned base image and a committed `uv.lock`.
 - A skeleton that builds, type-checks, passes tests and runs in Docker, with zero MCP tools.
+- Releases are cut only from version tags, and nothing else ever publishes an image.
 
 **Non-Goals:**
 - Any Tabelog tool, scraper or parser logic, beyond an empty package structure.
-- Deployment, hosting, registry publishing, or MCP registry listing.
+- Running or hosting the published image, and listing in an MCP registry.
 - Anti-bot or TLS-fingerprinting strategy (see Open Questions).
 - Authentication for the HTTP transport.
+- Publishing the Python package to PyPI. The container image is the only release artifact.
 
 ## Decisions
 
@@ -63,7 +68,7 @@ It's async-first and already a transitive dependency of `mcp`, so there's no ext
 ### D4. `selectolax` (Lexbor) as the only HTML parser
 It's fast, standards-compliant HTML5, and its CSS-selector API maps cleanly to page structure. Use `selectolax.lexbor.LexborHTMLParser`, not the legacy Modest backend. Text is normalised with `unicodedata.normalize("NFKC", …)` in one shared helper, which folds full-width and half-width characters.
 
-Adding `lxml` or `parsel` requires a design decision in a future change. It isn't an ad-hoc import.
+A ruff banned-api rule blocks the other parsers: `bs4`, `lxml` and `parsel`. Lifting that ban requires a design decision in a future change, not an ad-hoc import.
 
 *Alternatives:* BeautifulSoup (slow, and its permissiveness hides markup changes), lxml (good, but having two parsers is ambiguous).
 
@@ -79,6 +84,7 @@ src/tabelog_mcp/
   tabelog/
     client.py        # httpx2.AsyncClient wrapper: base URL, headers, timeouts, rate limit
     models.py        # pydantic domain models (Restaurant, ...)
+    text.py          # shared text normalisation (NFKC)
     parsers/         # pure functions: HTML str -> models. No I/O
 tests/
   unit/              # parsers (with fixtures + syrupy snapshots), tools, config
@@ -86,14 +92,14 @@ tests/
   live/              # opt-in tests against tabelog.com, marked `live`, excluded by default
 ```
 
-The dependency direction is `tools → tabelog`, never the reverse. Parsers have no I/O, so they can be tested deterministically against fixtures. Rate limiting and politeness live in one place, `client.py`. This change creates only the packages and the `server.py`/`__main__.py`/`config.py`/`logging.py` skeleton.
+The dependency direction is `tools → tabelog`, never the reverse. Parsers have no I/O, so they can be tested deterministically against fixtures. Rate limiting and politeness live in one place, `client.py`. This change creates only the packages and the `server.py`/`__main__.py`/`config.py`/`logging.py`/`text.py` skeleton.
 
 *Alternative:* a flat module layout. Rejected because it mixes protocol concerns with scraping, and scraping is where most churn will happen.
 
 ### D6. Tools in mise, libraries and dev tools in uv
-`mise.toml` pins exact versions of runtimes and CLIs: Python, uv, Node, OpenSpec and gh. Python libraries and Python dev tools (ruff, pyright, pytest) go in `pyproject.toml` dependency groups and are locked in `uv.lock`. That way the linters and type checker run against the exact project environment in every context.
+`mise.toml` pins exact versions of runtimes and CLIs: Python, uv, Node, OpenSpec and gh. `latest` and partial versions like `3.15` are not allowed. Python libraries and Python dev tools (ruff, pyright, pytest) go in `pyproject.toml` dependency groups and are locked in `uv.lock`. That way the linters and type checker run against the exact project environment in every context.
 
-OpenSpec moves from `latest` to an exact pin.
+mise is the single source of the Python version, so there's no `.python-version` file. `mise.toml` sets `UV_PYTHON_DOWNLOADS=never` in its `[env]` section, so uv always uses the mise-provided interpreter and never fetches its own. The Docker image pins the same version through its base image tag.
 
 *Alternative:* ruff and pyright through mise. Rejected because the versions would then live in two places, and pyright needs the project venv anyway.
 
@@ -104,19 +110,24 @@ OpenSpec moves from `latest` to an exact pin.
 - `typecheck`: `pyright`.
 - `test`: `pytest`, with coverage.
 - `check`: lint, typecheck and test.
-- `docker:build` and `run`.
+- `run`: start the server locally.
+- `docker:build`: build the image for the local platform.
+- `docker:smoke`: send an MCP `initialize` request over both transports to an image (local by default, or any image ref through `IMAGE`).
+- `release:verify`: check that the tag matches the project version and is on `main` (D13).
+- `docker:publish`: build the multi-arch image and push it to GHCR (D13).
 
-CI and the hook call these tasks, never the raw tools, so there's one definition of "passing".
+Developers, the git hook and the GitHub Actions workflows all call these tasks, never the raw tools, so there's one definition of "passing" and one definition of "release".
 
 ### D8. Quality gates and how they're enforced
-- **ruff:** `select = ["ALL"]` with a short, commented ignore list. It ignores formatter-conflicting rules (`COM812`, `ISC001`) and relaxes the `D` docstring rules for tests. It includes the banned-api rules from D2 and D3.
+- **ruff:** `select = ["ALL"]` with a short, commented ignore list. It ignores formatter-conflicting rules (`COM812`, `ISC001`) and relaxes the `D` docstring rules for tests. It includes the banned-api rules from D2, D3 and D4.
 - **pyright:** `typeCheckingMode = "strict"`, plus a check that disallows `# type: ignore` comments without a rule code.
 - **pytest:** a coverage threshold of `fail_under = 90`. The `live` marker is excluded by default, and anyio's pytest plugin handles async tests, with no pytest-asyncio.
-- **Enforcement:** a git pre-commit hook generated by `mise generate git-pre-commit` runs `mise run lint`. GitHub Actions (`jdx/mise-action`) runs `mise run check` and `mise run docker:build` on every pull request and push to `main`. A protected `main` branch that requires CI is a manual repo setting, documented in AGENTS.md.
+- **Enforcement:** a git pre-commit hook generated by `mise generate git-pre-commit` runs `mise run lint`. CI (D13) is the authoritative gate. A protected `main` branch that requires CI is a manual repo setting, documented in AGENTS.md.
 
 ### D9. Docker image: multi-stage, uv builder, slim runtime, non-root
-- **Builder:** `python:3.15-slim` with the uv binary copied from `ghcr.io/astral-sh/uv:0.13.9`. It runs `uv sync --locked --no-dev --compile-bytecode`, with dependencies first so that layer caches.
-- **Runtime:** `python:3.15-slim` with only the `.venv` and `src`, run as a non-root user.
+- **Builder:** `python:3.15.2-slim` with the uv binary copied from `ghcr.io/astral-sh/uv:0.13.9`. It runs `uv sync --locked --no-dev --compile-bytecode`, with dependencies first so that layer caches.
+- **Runtime:** `python:3.15.2-slim` with only the `.venv` and `src`, run as a non-root user.
+- **Labels:** OCI labels `org.opencontainers.image.source`, `version` and `revision`, set at build time. The source label links the GHCR package to the repo.
 - **Default transport:** Streamable HTTP on `0.0.0.0:8000`, set with `TABELOG_MCP_TRANSPORT`, `_HOST` and `_PORT`. `TABELOG_MCP_TRANSPORT=stdio` with `docker run -i` serves local clients.
 - **HTTP transport security:** `MCPServer` only adds DNS-rebinding protection automatically for localhost binds. In the container we pass explicit `TransportSecuritySettings`, with allowed hosts taken from settings.
 
@@ -126,13 +137,47 @@ CI and the hook call these tasks, never the raw tools, so there's one definition
 With the stdio transport, stdout carries the JSON-RPC stream, so any stray output corrupts it. structlog is configured once in `logging.py` to write to stderr, as JSON in containers and as console output in a TTY. The ruff rule `T20` bans `print`.
 
 ### D11. Where the decisions are written down
-- `AGENTS.md`: the full stack table, layout, commands, and do and don't rules (banned APIs, layering, fixtures for every parser).
+- `AGENTS.md`: the full stack table, layout, commands, release process, and do and don't rules (banned APIs, layering, fixtures for every parser).
 - `CLAUDE.md`: contains just `@AGENTS.md`.
 - `openspec/config.yaml` `context`: a short stack summary, so every future OpenSpec artifact is planned against this stack.
-- `README.md`: a quick start for humans.
+- `README.md`: a quick start for humans, including how to pull and run a released image.
 
 ### D12. Dependabot keeps the stack current
-Dependabot updates `uv` (pyproject and lock), `docker` (base images) and `github-actions` weekly, with minor and patch updates grouped.
+Dependabot updates `uv` (pyproject and lock), `docker` (the pinned base image) and `github-actions` (SHA-pinned actions) weekly, with minor and patch updates grouped.
+
+### D13. CI/CD on GitHub Actions, thin workflows over mise tasks
+Workflows only set up the environment and call mise tasks. The work itself lives in `mise.toml`, so anything CI does can be reproduced locally with the same command.
+
+Common to every workflow:
+- `jdx/mise-action` installs the pinned toolchain from `mise.toml`, with its built-in cache.
+- The uv cache (keyed on `uv.lock`) and buildx layers (`type=gha`) are cached.
+- Every third-party action is pinned to a full commit SHA, and Dependabot bumps them.
+- Least-privilege `permissions`, set per job.
+
+**`ci.yml`**, triggered by `pull_request` and pushes to `main`:
+- Job `check` runs `mise run check`.
+- Job `image` runs `mise run docker:build` and then `mise run docker:smoke` against the local image.
+- Concurrency is grouped per ref, cancelling superseded runs.
+- Permissions are `contents: read` only. Nothing is pushed anywhere.
+
+**`release.yml`**, triggered only by pushed tags matching `v[0-9]+.[0-9]+.[0-9]+`:
+- Job `verify` runs `mise run release:verify`, which fails unless the tag equals `v` plus `uv version --short` and the tagged commit is on `origin/main`. It then runs `mise run check`.
+- Job `publish` needs `verify`. It has `packages: write` and logs in to `ghcr.io` with `GITHUB_TOKEN`. It sets up QEMU and buildx, the only GitHub-specific infrastructure steps.
+- `publish` then runs `mise run docker:publish`. That builds `linux/amd64` and `linux/arm64`, attaches provenance and SBOM attestations, and pushes `ghcr.io/erost/tabelog-mcp` with the tags `X.Y.Z` and `X.Y`.
+- Finally it runs `mise run docker:smoke` with `IMAGE=ghcr.io/erost/tabelog-mcp:X.Y.Z` to check the published image.
+- No `latest` tag is published. Consumers pin a version, consistent with the no-`latest` rule for the toolchain.
+
+**Release process:**
+1. Bump `version` in `pyproject.toml` through a pull request.
+2. Merge it.
+3. Tag the merge commit `vX.Y.Z` and push the tag.
+
+The workflow publishes the image, and nothing else ever does. The first release is `v0.1.0`.
+
+*Alternatives:*
+- `docker/build-push-action` and `docker/metadata-action`: popular, but they put the build definition in workflow YAML that can't be run locally. Rejected in favour of a mise task that calls `docker buildx`.
+- Release on every merge to `main`: rejected, because the user wants releases from tags only.
+- Releasing with semantic-release or release-please: unnecessary for now, and tags stay a deliberate human action.
 
 ## Risks / Trade-offs
 
@@ -143,13 +188,21 @@ Dependabot updates `uv` (pyproject and lock), `docker` (base images) and `github
 - [Coverage at 90% is hard to reach for a near-empty skeleton] → Exclude `__main__.py` and other pure entry-point glue from coverage. The threshold applies from day one.
 - [The git hook lives in `.git/hooks` and isn't versioned, so it can be skipped] → CI is the authoritative gate, and the hook only gives fast feedback.
 - [Dependabot doesn't update `mise.toml` pins] → Bump them manually. See Open Questions.
+- [The arm64 build under QEMU emulation is slow] → All native dependencies ship arm64 wheels, so nothing compiles. Releases are infrequent, and buildx layer caching applies.
+- [Anyone with write access can push a release tag] → A repo tag ruleset restricts `v*` tags to maintainers. That's a manual setting, listed in the follow-up.
+- [The first push creates the GHCR package as private] → Set the package visibility once after the first release, if it should be public.
 
 ## Migration Plan
 
-This is a greenfield change, so there's nothing to migrate. Rollback means reverting the commit. After merge, a repo admin enables branch protection on `main`, requiring the CI check.
+This is a greenfield change, so there's nothing to migrate. Rollback means reverting the commit. Before or right after merge, a repo admin:
+- enables branch protection on `main`, requiring the `ci` checks
+- adds a tag ruleset for `v*`
+- after `v0.1.0`, sets the GHCR package visibility.
+
+A bad release is fixed by releasing a new patch version. Published tags are never overwritten.
 
 ## Open Questions
 
 - Should `mise.toml` tool pins be updated automatically, for example by switching to Renovate, which understands mise? This can be decided later without affecting this change.
 - Will Tabelog need browser-like TLS fingerprinting (`curl_cffi`) or a headless browser? This depends on the first scraping change and is isolated behind `client.py`.
-- Will an image registry be needed, for example GHCR publishing in CI? This is deferred until deployment is in scope.
+- Should a tag also create a GitHub Release with generated notes? This is an additive step in `release.yml` and can be added later.
