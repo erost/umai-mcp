@@ -1,3 +1,103 @@
+# Toolchain: exact versions only, no floating or partial versions (see AGENTS.md).
 [tools]
+python = "3.15.2"
+uv = "0.13.9"
 node = "26.13.1"
-"npm:@fission-ai/openspec" = "latest"
+"npm:@fission-ai/openspec" = "2.1.1"
+gh = "2.106.0"
+
+[env]
+# uv must always use the mise-provided interpreter.
+UV_PYTHON_DOWNLOADS = "never"
+
+# --- Tasks: the single entry point for developers, git hooks and CI (design D7) ---
+
+[tasks.setup]
+description = "Install locked dependencies and the git pre-commit hook"
+run = ["uv sync --locked", "mise generate git-pre-commit --write --task lint"]
+
+[tasks.fmt]
+description = "Format code and apply safe lint fixes"
+run = ["uv run --locked ruff format", "uv run --locked ruff check --fix"]
+
+[tasks.lint]
+description = "Lint and check formatting"
+run = ["uv run --locked ruff check", "uv run --locked ruff format --check"]
+
+[tasks.typecheck]
+description = "Type-check with pyright (strict)"
+run = "uv run --locked pyright"
+
+[tasks.test]
+description = "Run tests with coverage (extra args are passed to pytest)"
+run = "uv run --locked pytest"
+
+[tasks.check]
+description = "Run every quality gate: lint, typecheck, test"
+depends = ["lint", "typecheck", "test"]
+
+[tasks.run]
+description = "Run the MCP server locally (configure with TABELOG_MCP_* env vars)"
+run = "uv run --locked tabelog-mcp"
+
+[tasks."docker:build"]
+description = "Build the image for the local platform (IMAGE, default tabelog-mcp:dev)"
+run = '''
+set -eu
+cache=""
+if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
+  cache="--cache-from type=gha --cache-to type=gha,mode=max"
+fi
+docker buildx build --load $cache \
+  --build-arg VERSION="$(uv version --short)" \
+  --build-arg REVISION="$(git rev-parse HEAD)" \
+  --tag "${IMAGE:-tabelog-mcp:dev}" .
+'''
+
+[tasks."docker:smoke"]
+description = "Smoke-test an image over stdio and Streamable HTTP (IMAGE, default tabelog-mcp:dev)"
+run = "uv run --locked python scripts/smoke.py"
+
+# --- Release (design D13): only version tags publish ---
+
+[tasks."release:verify"]
+description = "Fail unless TAG/GITHUB_REF_NAME is v<project version> and the tagged commit is on RELEASE_BRANCH (default origin/main)"
+run = '''
+set -eu
+tag="${TAG:-${GITHUB_REF_NAME:-}}"
+branch="${RELEASE_BRANCH:-origin/main}"
+if [ -z "$tag" ]; then
+  echo "release:verify: set TAG (or GITHUB_REF_NAME in CI)" >&2; exit 1
+fi
+expected="v$(uv version --short)"
+if [ "$tag" != "$expected" ]; then
+  echo "release:verify: tag $tag does not match project version $expected (pyproject.toml)" >&2; exit 1
+fi
+commit="$(git rev-parse --verify --quiet "$tag^{commit}" || git rev-parse HEAD)"
+if ! git merge-base --is-ancestor "$commit" "$branch"; then
+  echo "release:verify: $commit is not on $branch" >&2; exit 1
+fi
+echo "release:verify: $tag ok ($commit on $branch)"
+'''
+
+[tasks."docker:publish"]
+description = "Build the multi-arch image with attestations; push to GHCR only when PUSH=true"
+run = '''
+set -eu
+version="$(uv version --short)"
+repo="${IMAGE_REPO:-ghcr.io/erost/tabelog-mcp}"
+output=""
+if [ "${PUSH:-false}" = "true" ]; then output="--push"; fi
+cache=""
+if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
+  cache="--cache-from type=gha --cache-to type=gha,mode=max"
+fi
+docker buildx build $output $cache \
+  --platform linux/amd64,linux/arm64 \
+  --provenance=mode=max --sbom=true \
+  --build-arg VERSION="$version" \
+  --build-arg REVISION="${GITHUB_SHA:-$(git rev-parse HEAD)}" \
+  --tag "$repo:$version" \
+  --tag "$repo:${version%.*}" \
+  .
+'''

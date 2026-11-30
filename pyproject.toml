@@ -1,0 +1,112 @@
+[project]
+name = "tabelog-mcp"
+version = "0.1.0"
+description = "MCP server to search restaurants on tabelog.com"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.15"
+dependencies = [
+    "httpx2>=2.16",
+    "mcp>=2.3",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "selectolax>=1.0",
+    "structlog>=26.1",
+]
+
+[project.scripts]
+tabelog-mcp = "tabelog_mcp.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2",
+    "pytest-cov>=7.1",
+    "ruff>=0.17",
+    "syrupy>=7",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+# --- ruff (lint + format) ---------------------------------------------------
+
+[tool.ruff]
+target-version = "py315"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",  # conflicts with the formatter
+    "ISC001",  # conflicts with the formatter
+    "D203",    # incompatible with D211 (no blank line before class docstring)
+    "D213",    # incompatible with D212 (summary on the first docstring line)
+    "CPY001",  # no per-file copyright headers; the licence is in LICENSE
+    "RUF001",  # ambiguous unicode: full-width Japanese text is first-class data here
+    "RUF002",  # (same, in docstrings)
+    "RUF003",  # (same, in comments)
+    "TC",      # PEP 649 defers annotations, so annotation-only imports need no
+               # TYPE_CHECKING block or `lazy` import; startup cost is irrelevant
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",     # assert is how pytest works
+    "D",        # test names document themselves
+    "PLR2004",  # literal expected values are fine in tests
+    "INP001",   # tests are not a package
+]
+"scripts/**" = [
+    "INP001",  # standalone scripts, not a package
+    "T201",    # scripts report to the terminal
+]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+# Design D2-D4: one approved library per concern.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"mcp.server.fastmcp".msg = "Removed in mcp 2: use `mcp.server.MCPServer`."
+"mcp.server.sse".msg = "SSE transport is deprecated: use stdio or streamable-http."
+"requests".msg = "Use `httpx2`."
+"httpx".msg = "Use `httpx2` (the HTTP client the MCP SDK uses)."
+"aiohttp".msg = "Use `httpx2`."
+"urllib.request".msg = "Use `httpx2`."
+"bs4".msg = "Use `selectolax.lexbor.LexborHTMLParser`."
+"lxml".msg = "Use `selectolax.lexbor.LexborHTMLParser` (lifting this ban needs a design decision)."
+"parsel".msg = "Use `selectolax.lexbor.LexborHTMLParser` (lifting this ban needs a design decision)."
+
+# --- pyright (types) --------------------------------------------------------
+
+[tool.pyright]
+include = ["src", "tests", "scripts"]
+pythonVersion = "3.15"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+# Bare `# type: ignore` is disabled; suppressions must be `# pyright: ignore[rule]`
+# (ruff PGH003 rejects ignores without a rule code).
+enableTypeIgnoreComments = false
+reportUnnecessaryTypeIgnoreComment = "error"
+
+# --- pytest + coverage ------------------------------------------------------
+
+[tool.pytest]
+testpaths = ["tests"]
+strict = true
+addopts = ["-m", "not live", "--cov", "--cov-report=term-missing"]
+markers = ["live: hits tabelog.com over the network; opt-in with `-m live`"]
+
+[tool.coverage.run]
+source = ["tabelog_mcp"]
+branch = true
+omit = ["*/tabelog_mcp/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:"]
