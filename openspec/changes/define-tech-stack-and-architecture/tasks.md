@@ -60,7 +60,7 @@
 
 ## 6. CI/CD (GitHub Actions)
 
-- [ ] 6.1 Add `.github/workflows/ci.yml` (design D13). It triggers on `pull_request` and pushes to `main`, with per-ref concurrency and `contents: read`. Job `check` runs `mise run check`, and job `image` runs `mise run docker:build` then `mise run docker:smoke`. Both use `jdx/mise-action`, with uv and buildx caching, and every action is pinned to a full commit SHA. Verify that both jobs pass on this change's implementation PR.
+- [x] 6.1 Add `.github/workflows/ci.yml` (design D13). It triggers on `pull_request` and pushes to `main`, with per-ref concurrency and `contents: read`. Job `check` runs `mise run check`, and job `image` runs `mise run docker:build` then `mise run docker:smoke`. Both use `jdx/mise-action`, with uv and buildx caching, and every action is pinned to a full commit SHA. Verify that both jobs pass on this change's implementation PR.
 - [x] 6.2 Add a `release:verify` mise task. It fails unless `GITHUB_REF_NAME` (or a `TAG` override) equals `v` plus `uv version --short`, and the tagged commit is an ancestor of `origin/main`. Verify locally that `TAG=v0.1.0 mise run release:verify` passes on `main`, and that `TAG=v9.9.9` fails.
 - [x] 6.3 Add a `docker:publish` mise task using `docker buildx build`:
   - Platforms `linux/amd64,linux/arm64`, with provenance and SBOM attestations, OCI labels, and the `type=gha` cache when running in CI.
@@ -96,7 +96,7 @@
 
 ## 8. Integration check
 
-- [ ] 8.1 From a fresh clone, run `mise install`, then `mise run setup`, then `mise run check`, then `mise run docker:build`, then `mise run docker:smoke`. Verify that everything passes, that CI is green on the implementation PR, and that `openspec validate define-tech-stack-and-architecture` succeeds.
+- [x] 8.1 From a fresh clone, run `mise install`, then `mise run setup`, then `mise run check`, then `mise run docker:build`, then `mise run docker:smoke`. Verify that everything passes, that CI is green on the implementation PR, and that `openspec validate define-tech-stack-and-architecture` succeeds.
 - [ ] 8.2 After the implementation PR is merged, tag the merge commit `v0.1.0` and push the tag. Verify that `release.yml` succeeds, that `ghcr.io/erost/tabelog-mcp:0.1.0` exists for both amd64 and arm64, and that `IMAGE=ghcr.io/erost/tabelog-mcp:0.1.0 mise run docker:smoke` passes locally.
 
 ## Workflow follow-up
