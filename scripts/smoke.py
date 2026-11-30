@@ -1,13 +1,15 @@
 """Smoke-test a tabelog-mcp image over both transports.
 
-Run with `mise run docker:smoke`; `IMAGE` selects the image (default
-`tabelog-mcp:dev`). Uses the MCP SDK's own client, so the check follows
-whatever protocol revision the SDK negotiates.
+Run with `mise run docker:smoke`. `IMAGE` selects the image (default
+`tabelog-mcp:dev`) and `PLATFORM` optionally selects its platform (for
+example `linux/arm64`, run under emulation). Uses the MCP SDK's own client,
+so the check follows whatever protocol revision the SDK negotiates.
 """
 
 import os
 import subprocess
 import sys
+import time
 
 import anyio
 from mcp import Client, StdioServerParameters
@@ -15,8 +17,13 @@ from mcp import Client, StdioServerParameters
 from tabelog_mcp.server import SERVER_NAME
 
 IMAGE = os.environ.get("IMAGE", "tabelog-mcp:dev")
+PLATFORM = os.environ.get("PLATFORM", "")
 HTTP_STARTUP_SECONDS = 30
-CONNECT_TIMEOUT_SECONDS = 60
+HTTP_ATTEMPT_SECONDS = 5
+STDIO_SECONDS = 60
+STOP_SECONDS = 5
+SIGKILL_EXIT = 137
+NAME_PREFIX = f"tabelog-mcp-smoke-{os.getpid()}"
 
 
 class SmokeError(Exception):
@@ -25,10 +32,9 @@ class SmokeError(Exception):
 
 async def check_server(target: str | StdioServerParameters, transport: str) -> None:
     """Connect, then require the expected server name and an empty tool list."""
-    with anyio.fail_after(CONNECT_TIMEOUT_SECONDS):
-        async with Client(target) as client:
-            info = client.server_info
-            tools = (await client.list_tools()).tools
+    async with Client(target) as client:
+        info = client.server_info
+        tools = (await client.list_tools()).tools
     if info is None or info.name != SERVER_NAME:
         msg = f"{transport}: unexpected server info {info!r}"
         raise SmokeError(msg)
@@ -47,49 +53,111 @@ def docker(*args: str, check: bool = True) -> str:
     return result.stdout.strip()
 
 
+def run_args(name: str) -> list[str]:
+    """`docker run` options shared by both transports."""
+    platform = ["--platform", PLATFORM] if PLATFORM else []
+    return ["--name", name, *platform]
+
+
+def remove(name: str, *, show_logs: bool) -> None:
+    """Remove a container, printing its logs first when the check failed."""
+    if show_logs:
+        logs = subprocess.run(  # noqa: S603
+            ["docker", "logs", name],  # noqa: S607
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        print(f"--- logs of {name} ---\n{logs.stdout}{logs.stderr}", file=sys.stderr)
+    docker("rm", "--force", name, check=False)
+
+
 async def smoke_http() -> None:
     """Run the image's default transport (Streamable HTTP) and connect over HTTP."""
-    container = docker("run", "--detach", "--rm", "--publish", "127.0.0.1::8000", IMAGE)
+    name = f"{NAME_PREFIX}-http"
+    # No --rm: if the server dies, its logs must still be readable.
+    docker("run", "--detach", *run_args(name), "--publish", "127.0.0.1::8000", IMAGE)
+    ok = False
     try:
-        address = docker("port", container, "8000/tcp").splitlines()[0]
+        address = docker("port", name, "8000/tcp").splitlines()[0]
         url = f"http://{address}/mcp"
         last_error: Exception | None = None
         with anyio.move_on_after(HTTP_STARTUP_SECONDS):
             while True:
                 try:
-                    await check_server(url, "streamable-http")
+                    with anyio.fail_after(HTTP_ATTEMPT_SECONDS):
+                        await check_server(url, "streamable-http")
                 except SmokeError:
                     raise
                 except Exception as error:  # noqa: BLE001 - server still starting
                     last_error = error
                     await anyio.sleep(0.5)
                 else:
+                    ok = True
                     return
-        msg = f"streamable-http: no healthy server at {url}: {last_error!r}"
+        msg = (
+            f"streamable-http: no healthy server at {url} "
+            f"after {HTTP_STARTUP_SECONDS}s: {last_error!r}"
+        )
         raise SmokeError(msg)
     finally:
-        # Best effort: the container may already have exited (and been removed by --rm).
-        docker("stop", container, check=False)
+        remove(name, show_logs=not ok)
 
 
 async def smoke_stdio() -> None:
     """Run the image with the stdio transport, as a local MCP client would."""
+    name = f"{NAME_PREFIX}-stdio"
     params = StdioServerParameters(
         command="docker",
-        args=["run", "--interactive", "--rm", "--env", "TABELOG_MCP_TRANSPORT=stdio", IMAGE],
+        args=[
+            "run",
+            "--interactive",
+            *run_args(name),
+            "--env",
+            "TABELOG_MCP_TRANSPORT=stdio",
+            IMAGE,
+        ],
     )
-    await check_server(params, "stdio")
+    ok = False
+    try:
+        with anyio.fail_after(STDIO_SECONDS):
+            await check_server(params, "stdio")
+        ok = True
+    finally:
+        # Killing the docker CLI does not reliably stop the container; remove it by name.
+        remove(name, show_logs=not ok)
+
+
+def smoke_shutdown(transport: str) -> None:
+    """`docker stop` must end the server with SIGTERM, not time out into SIGKILL."""
+    name = f"{NAME_PREFIX}-stop-{transport}"
+    env = f"TABELOG_MCP_TRANSPORT={transport}"
+    docker("run", "--detach", "--interactive", *run_args(name), "--env", env, IMAGE)
+    ok = False
+    try:
+        time.sleep(2)  # let the interpreter start and install its handlers
+        docker("stop", "--time", str(STOP_SECONDS), name)
+        code = docker("inspect", "--format", "{{.State.ExitCode}}", name)
+        if code == str(SIGKILL_EXIT):
+            msg = f"{transport}: ignored SIGTERM and was killed after {STOP_SECONDS}s"
+            raise SmokeError(msg)
+        ok = True
+        print(f"ok  {transport:<16} stops on SIGTERM (exit {code})")
+    finally:
+        remove(name, show_logs=not ok)
 
 
 async def main() -> None:
     """Smoke-test both transports."""
-    print(f"smoke-testing {IMAGE}")
+    print(f"smoke-testing {IMAGE}{f' ({PLATFORM})' if PLATFORM else ''}")
     await smoke_http()
     await smoke_stdio()
+    for transport in ("streamable-http", "stdio"):
+        smoke_shutdown(transport)
 
 
 if __name__ == "__main__":
     try:
         anyio.run(main)
-    except SmokeError as error:
-        sys.exit(f"FAIL {error}")
+    except (SmokeError, TimeoutError) as error:
+        sys.exit(f"FAIL {error!r}")

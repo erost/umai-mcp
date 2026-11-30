@@ -44,8 +44,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Build and smoke-test every platform before anything is pushed.
+      - run: mise run docker:build && mise run docker:smoke
+        env:
+          PLATFORM: linux/amd64
+          IMAGE: tabelog-mcp:candidate-amd64
+      - run: mise run docker:build && mise run docker:smoke
+        env:
+          PLATFORM: linux/arm64
+          IMAGE: tabelog-mcp:candidate-arm64
+      # Reuses the layers built above from the builder's cache.
       - run: mise run docker:publish
         env:
           PUSH: "true"
-      # Smoke-test the image exactly as published (tag vX.Y.Z -> image X.Y.Z).
+      # Check the image as published (tag vX.Y.Z -> image X.Y.Z).
       - run: IMAGE="ghcr.io/erost/tabelog-mcp:${GITHUB_REF_NAME#v}" mise run docker:smoke

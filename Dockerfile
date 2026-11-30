@@ -1,13 +1,17 @@
 # syntax=docker/dockerfile:1
+# check=skip=InvalidDefaultArgInFrom
 # Multi-stage build (design D9): uv builds the venv, a slim runtime runs it as non-root.
 
-ARG PYTHON_IMAGE=python:3.15.2-slim
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.9
+# Versions come from mise.toml through the docker:* mise tasks, so the image runs
+# the same Python that CI tests. No defaults (hence the check skip above): a plain
+# `docker build` without them fails fast.
+ARG PYTHON_VERSION
+ARG UV_VERSION
 
-FROM ${UV_IMAGE} AS uv
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
 # --- builder ------------------------------------------------------------------
-FROM ${PYTHON_IMAGE} AS builder
+FROM python:${PYTHON_VERSION}-slim AS builder
 COPY --from=uv /uv /usr/local/bin/uv
 
 ENV UV_COMPILE_BYTECODE=1 \
@@ -29,7 +33,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
 # --- runtime ------------------------------------------------------------------
-FROM ${PYTHON_IMAGE} AS runtime
+FROM python:${PYTHON_VERSION}-slim AS runtime
 
 ARG VERSION=0.0.0-dev
 ARG REVISION=unknown
@@ -40,7 +44,13 @@ LABEL org.opencontainers.image.title="tabelog-mcp" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 
-RUN groupadd --gid 10001 app \
+# tini runs as PID 1 and forwards signals. Without it the server is PID 1, where the
+# kernel ignores signals that have no handler, and `docker stop` on the stdio
+# transport waits for SIGKILL.
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends tini \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --gid 10001 app \
  && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
@@ -53,4 +63,4 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 
 USER app
 EXPOSE 8000
-ENTRYPOINT ["tabelog-mcp"]
+ENTRYPOINT ["/usr/bin/tini", "--", "tabelog-mcp"]

@@ -22,7 +22,8 @@ async def test_client_targets_tabelog_with_identifying_headers() -> None:
     assert request.headers["accept-language"].startswith("ja")
 
 
-def test_client_has_timeouts() -> None:
-    client = create_client()
-    assert client.timeout.connect == 5.0
-    assert client.timeout.read == 10.0
+@pytest.mark.anyio
+async def test_client_has_timeouts() -> None:
+    async with create_client() as client:
+        assert client.timeout.connect == 5.0
+        assert client.timeout.read == 10.0
