@@ -47,7 +47,7 @@
 ## 4. Local enforcement and dependency updates
 
 - [x] 4.1 Wire the git pre-commit hook using `mise generate git-pre-commit --task lint`, installed by `mise run setup`. Verify that committing a badly formatted file is rejected.
-- [ ] 4.2 Add `.github/dependabot.yml` with weekly, grouped updates for the `uv` and `github-actions` ecosystems (design D12; Docker base versions come from `mise.toml`). Verify that the file passes GitHub's schema, with no errors shown under Insights → Dependency graph → Dependabot after the PR is opened.
+- [x] 4.2 Add `.github/dependabot.yml` with weekly, grouped updates for the `uv` and `github-actions` ecosystems (design D12; Docker base versions come from `mise.toml`). Verify that the file passes GitHub's schema, with no errors shown under Insights → Dependency graph → Dependabot after the PR is opened.
 
 ## 5. Container
 
