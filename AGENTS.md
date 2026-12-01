@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Guidelines for anyone (human or agent) changing this repository. The decisions
-behind them are in `openspec/changes/define-tech-stack-and-architecture/design.md`
-(archived under `openspec/changes/archive/` once complete).
+behind them are in
+`openspec/changes/archive/2026-12-01-define-tech-stack-and-architecture/design.md`.
 
 ## Stack
 
