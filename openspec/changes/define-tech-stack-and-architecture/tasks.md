@@ -63,7 +63,7 @@
 - [x] 6.1 Add `.github/workflows/ci.yml` (design D13). It triggers on `pull_request` and pushes to `main`, with per-ref concurrency (cancelling only superseded pull request runs) and `contents: read`. Job `check` runs `mise run check`, and job `image` runs `mise run docker:build` then `mise run docker:smoke`. Both use `jdx/mise-action`, with uv and buildx caching, and every action is pinned to a full commit SHA. Verify that both jobs pass on this change's implementation PR.
 - [x] 6.2 Add a `release:verify` mise task. It fails unless `GITHUB_REF_NAME` (or a `TAG` override) equals `v` plus `uv version --short`, and the tagged commit is an ancestor of `origin/main`. A tag that doesn't exist fails; `COMMIT=<rev>` checks a commit before tagging. Verify locally that `TAG=v0.1.0 COMMIT=origin/main mise run release:verify` passes, and that `TAG=v9.9.9`, and `TAG=v0.1.0` with no such tag, fail.
 - [x] 6.3 Add a `docker:publish` mise task using `docker buildx build`:
-  - Platforms `linux/amd64,linux/arm64`, with provenance and SBOM attestations, OCI labels, and the `type=gha` cache when running in CI.
+  - Platforms `linux/amd64,linux/arm64`, with provenance and SBOM attestations, OCI labels, and the `type=gha` cache only when the cache token is exposed (CI, not releases).
   - Tags `ghcr.io/erost/tabelog-mcp:X.Y.Z` and `:X.Y`. No `latest`.
   - Push only when `PUSH=true`.
 

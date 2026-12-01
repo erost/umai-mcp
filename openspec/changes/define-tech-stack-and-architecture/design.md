@@ -154,7 +154,7 @@ Workflows only set up the environment and call mise tasks. The work itself lives
 
 Common to every workflow:
 - `jdx/mise-action` installs the pinned toolchain from `mise.toml`, with its built-in cache.
-- The uv cache (keyed on `uv.lock`) and buildx layers (`type=gha`) are cached.
+- In `ci.yml`, buildx layers are cached across runs (`type=gha`), which needs `crazy-max/ghaction-github-runtime` to expose the cache token to the mise tasks. `release.yml` deliberately has no cross-run cache: release images are built from scratch, and the job with `packages: write` runs no extra third-party action. Within the release job, the publish build still reuses the layers of the smoke-tested candidate builds.
 - Every third-party action is pinned to a full commit SHA, and Dependabot bumps them.
 - Least-privilege `permissions`, set per job.
 
