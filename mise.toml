@@ -58,6 +58,10 @@ docker buildx build --load $cache $platform \
   --tag "${IMAGE:-tabelog-mcp:dev}" .
 '''
 
+[tasks."compose:config"]
+description = "Validate compose.yaml (resolves variables, pulls nothing)"
+run = "docker compose config --quiet"
+
 [tasks."docker:smoke"]
 description = "Smoke-test an image over stdio and Streamable HTTP (IMAGE, default tabelog-mcp:dev; PLATFORM optional)"
 run = "uv run --locked python scripts/smoke.py"

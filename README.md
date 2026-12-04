@@ -27,6 +27,53 @@ stdio, for MCP clients that launch the server themselves:
 }
 ```
 
+### With FlareSolverr (docker compose)
+
+tabelog.com is behind Cloudflare, which answers some pages (restaurant pages, reviews) with a bot
+challenge instead of the page. Without help, those fetches fail with a clear "blocked by a
+Cloudflare challenge" error. [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) runs a
+real browser that gets past the challenge. [`compose.yaml`](compose.yaml) runs it next to the
+server:
+
+```sh
+docker compose up -d                              # http://localhost:8000/mcp
+IMAGE=tabelog-mcp:dev docker compose up -d        # with a local `mise run docker:build`
+```
+
+For stdio, run FlareSolverr yourself and point the server at it:
+
+```sh
+docker run -d --name flaresolverr -p 127.0.0.1:8191:8191 ghcr.io/flaresolverr/flaresolverr:v3.5.2
+```
+
+and add `"-e", "TABELOG_MCP_FLARESOLVERR_MODE=solve", "-e", "TABELOG_MCP_FLARESOLVERR_URL=http://host.docker.internal:8191"`
+to the `docker run` arguments above (on Linux also `"--add-host", "host.docker.internal:host-gateway"`).
+
+> [!IMPORTANT]
+> Using FlareSolverr bypasses tabelog.com's bot protection. It is off by default and meant for
+> personal, low-volume use: the server keeps the same pace and cache limits either way. Whether
+> to enable it is your decision.
+
+| `TABELOG_MCP_FLARESOLVERR_MODE` | On a challenge | Trade-off |
+|---|---|---|
+| `off` (default) | the fetch fails | never bypasses; challenged pages are unavailable |
+| `solve` | retried through FlareSolverr, fresh browser each time | a few seconds per challenged page |
+| `reuse` | as `solve`, then FlareSolverr's cookies are replayed on later requests | those requests send FlareSolverr's browser User-Agent; **currently no benefit on tabelog.com** (below) |
+
+**Use `solve` for tabelog.com.** Measured on 2026-12-04: FlareSolverr's browser is not challenged
+at all, so Cloudflare issues no `cf_clearance` cookie, and every replayed request to a protected
+page is challenged again. `reuse` then costs one extra request per page and gains nothing. It
+stays available in case Cloudflare's setup for the site changes. A solved page takes about
+7–20 seconds; pages that are not challenged (for example `/tokyo/` and photo lists) stay fast.
+
+### How the server uses tabelog.com
+
+- Always the Japanese site (it has more data than the translated editions), with `Accept-Language: ja`.
+- Identifies itself as `tabelog-mcp/<version>` (except replayed requests in `reuse` mode).
+- At most one request at a time, at least `TABELOG_MCP_REQUEST_INTERVAL` seconds apart; pages are
+  cached in memory for `TABELOG_MCP_CACHE_TTL` seconds.
+- Never fetches paths that tabelog.com's robots.txt disallows. No login: everything is anonymous.
+
 ### Configuration
 
 | Variable | Default | |
@@ -37,6 +84,11 @@ stdio, for MCP clients that launch the server themselves:
 | `TABELOG_MCP_ALLOWED_ORIGINS` | `["http://localhost:*",...]` | JSON list of accepted `Origin` headers |
 | `TABELOG_MCP_LOG_LEVEL` | `INFO` | |
 | `TABELOG_MCP_LOG_FORMAT` | `auto` | `auto`, `json` or `console` (logs go to stderr) |
+| `TABELOG_MCP_FLARESOLVERR_MODE` | `off` | `off`, `solve` or `reuse` (see above) |
+| `TABELOG_MCP_FLARESOLVERR_URL` | unset | FlareSolverr endpoint; required unless the mode is `off`, rejected when it is |
+| `TABELOG_MCP_FLARESOLVERR_TIMEOUT` | `60` | Seconds FlareSolverr may spend on one challenge |
+| `TABELOG_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
+| `TABELOG_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
 
 When exposing the HTTP transport under another hostname, add it to `TABELOG_MCP_ALLOWED_HOSTS`.
 
@@ -49,6 +101,7 @@ mise install        # pinned toolchain (Python, uv, ...)
 mise run setup      # dependencies + git pre-commit hook
 mise run check      # lint, typecheck, tests
 mise run docker:build && mise run docker:smoke
+mise run test -m live    # opt-in: real requests to tabelog.com (see tests/live/)
 ```
 
 See [AGENTS.md](AGENTS.md) for the stack, conventions and all tasks.

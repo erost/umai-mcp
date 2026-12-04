@@ -673,6 +673,7 @@ name = "tabelog-mcp"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "httpx2" },
     { name = "mcp" },
     { name = "pydantic" },
@@ -692,6 +693,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.16" },
     { name = "httpx2", specifier = ">=2.16" },
     { name = "mcp", specifier = ">=2.3" },
     { name = "pydantic", specifier = ">=2.14" },

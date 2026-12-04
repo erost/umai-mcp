@@ -9,7 +9,7 @@ def main() -> None:
     """Run the server with the transport chosen by `TABELOG_MCP_TRANSPORT`."""
     settings = Settings()
     configure_logging(settings.log_level, settings.log_format)
-    server = create_server()
+    server = create_server(settings)
     match settings.transport:
         case "stdio":
             server.run("stdio")
