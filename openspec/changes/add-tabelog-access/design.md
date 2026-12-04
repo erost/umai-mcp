@@ -133,7 +133,7 @@ New fields on `Settings` (env `TABELOG_MCP_*`):
 
 ### D8. Compose deployment
 A new `compose.yaml` in the repo root:
-- `tabelog-mcp`: `image: ghcr.io/erost/tabelog-mcp:${TABELOG_MCP_VERSION:-0.1}` with a `build: .` fallback. `TABELOG_MCP_TRANSPORT=streamable-http`, `HOST=0.0.0.0`, `FLARESOLVERR_MODE=reuse`, `FLARESOLVERR_URL=http://flaresolverr:8191`. `reuse` is the compose default because both containers leave through the host's IP, which the clearance is bound to. Port published to `127.0.0.1:8000` only. `ALLOWED_HOSTS` includes `localhost:*`.
+- `tabelog-mcp`: `image: ghcr.io/erost/tabelog-mcp:${TABELOG_MCP_VERSION:-0.1}` with a `build: .` fallback. `TABELOG_MCP_TRANSPORT=streamable-http`, `HOST=0.0.0.0`, `FLARESOLVERR_MODE=solve`, `FLARESOLVERR_URL=http://flaresolverr:8191`. The default was planned as `reuse`, but it changed to `solve` after the live tests showed that `reuse` gains nothing on tabelog.com (see Anonymous access findings). Port published to `127.0.0.1:8000` only. `ALLOWED_HOSTS` includes `localhost:*`.
 - `flaresolverr`: `ghcr.io/flaresolverr/flaresolverr:<exact tag>`, not published on the host, reachable only on the compose network, `LOG_LEVEL=info`, `restart: unless-stopped`.
 
 stdio users who want the solver run FlareSolverr themselves and set the mode and URL. The README documents both setups. The existing image and the `docker:smoke` task are unchanged. A new task `mise run compose:config` runs `docker compose config -q`. `ci.yml` runs it in the Docker job next to `docker:build`, not in `check`, so a local `check` still doesn't need Docker. This validates the file without pulling Chromium.
@@ -158,10 +158,29 @@ Additive. `create_client()` is replaced by `TabelogClient`, which has no callers
 
 ## Open Questions
 
-- The exact FlareSolverr image tag. Pick the newest release at implementation time and confirm that it solves tabelog.com's challenge, using the live test.
-- Whether tabelog.com's Cloudflare accepts clearance replayed from `httpx2`, and how long it lasts in practice. Measured by the live tests. The answer changes only the README recommendation and the compose default, not the code.
-- Whether a FlareSolverr session (D3 alternative) is worth adding if `reuse` turns out not to work and tools make several challenged requests per call. Decide from measured latency in later changes.
+Resolved by the live tests on 2026-12-04:
+- **FlareSolverr image tag:** `ghcr.io/flaresolverr/flaresolverr:v3.5.2` (released 2026-09-12, amd64 and arm64). It gets every challenged page type.
+- **Is replayed clearance accepted?** No: there is none to replay (see findings). `solve` is the compose default and the README recommendation. `reuse` is kept as specified, at the cost of one wasted direct request per challenged page.
+
+Still open, for later changes:
+- Whether FlareSolverr sessions or `disableMedia: true` would cut the 7–20 s solve time. Decide when tools need several challenged pages per call.
 
 ## Anonymous access findings
 
-_To be filled from the live tests (task 6) before archive._
+`tests/live/test_access.py`, run on 2026-12-04 from a residential IP in Switzerland, once per mode, with FlareSolverr v3.5.2 on the same host. The restaurant was the first one listed on `/tokyo/rstLst/` (`/tokyo/A1314/A131401/13136847/`).
+
+| Page type | Path | `off` (honest client) | `solve` / `reuse` |
+|---|---|---|---|
+| Area top | `/tokyo/` | 200 | direct, 200 |
+| Area restaurant list | `/tokyo/rstLst/` | challenged | solver (≈7 s) |
+| Ranking | `/tokyo/rank/` | challenged | solver (≈12 s) |
+| Restaurant top | `<restaurant>/` | challenged | solver (≈15 s) |
+| Review list, page 1 and 2 | `<restaurant>/dtlrvwlst/`, `…/COND-0/smp1/?PG=2` | challenged | solver (≈12–13 s) |
+| Photo list | `<restaurant>/dtlphotolst/smp2/` | 200 | direct, 200 |
+| Menu | `<restaurant>/dtlmenu/` | challenged | solver (≈20 s) |
+
+- **Challenges:** they apply per path type, from the first request, without any rate trigger. Most pages that tools will need are challenged, so the server is of little use in `off` mode.
+- **Japanese:** every fetched page has `<html lang="ja">`.
+- **Clearance reuse doesn't work on tabelog.com.** FlareSolverr reports "Challenge not detected!": its browser passes Cloudflare passively, and the cookies it returns contain no `cf_clearance`, only `__cf_bm` and the site and analytics cookies, all without an expiry. Cloudflare judges each request by the client itself (most likely the TLS/HTTP fingerprint), so in `reuse` mode every replayed request to a protected path got 403 with `cf-mitigated: challenge` and was solved again. In one earlier run, a replayed request to the menu page got a 404 instead; it didn't happen again. The client stores the clearance with the 30-minute fallback lifetime, as designed.
+- **Anonymous access:** nothing that the probed pages show is gated behind a login. Review pages, including page 2, are readable. The only login markers are the header link "無料会員登録/ログイン" and an app-notification notice ("…ログインすると「お知らせ」に表示されます"). "続きを読む" on the restaurant top expands review excerpts that the review list shows in full. As expected, bookmarking, reservations and reviewer visit details (robots.txt-disallowed) need an account or are out of scope.
+- **Cost:** a run fetches 8 pages in about 2 minutes in `solve` mode, dominated by solve time. The 3 s interval adds little on top.

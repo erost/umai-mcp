@@ -1,0 +1,30 @@
+# tabelog-mcp over Streamable HTTP on http://127.0.0.1:8000/mcp, with FlareSolverr
+# next to it to get past Cloudflare challenges (design D8 of add-tabelog-access).
+#
+#   docker compose up -d
+#   IMAGE=tabelog-mcp:dev docker compose up -d    # a local `mise run docker:build`
+#
+# FlareSolverr is reachable only on the compose network, never from the host.
+name: tabelog-mcp
+
+services:
+  tabelog-mcp:
+    image: ${IMAGE:-ghcr.io/erost/tabelog-mcp:0.1}
+    environment:
+      TABELOG_MCP_TRANSPORT: streamable-http
+      # `solve`: challenged pages go through FlareSolverr's browser. `reuse` does not
+      # help on tabelog.com (no clearance cookie is issued, see the README). Use `off`
+      # (and drop the flaresolverr service) to never bypass the challenge.
+      TABELOG_MCP_FLARESOLVERR_MODE: solve
+      TABELOG_MCP_FLARESOLVERR_URL: http://flaresolverr:8191
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - flaresolverr
+    restart: unless-stopped
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    environment:
+      LOG_LEVEL: info
+    restart: unless-stopped

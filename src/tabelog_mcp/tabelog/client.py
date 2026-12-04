@@ -1,27 +1,357 @@
 """HTTP access to tabelog.com.
 
-This is the only module that talks to the network: base URL, headers,
-timeouts and (later) rate limiting live here (design D5).
+This is the only module that talks to the network. `TabelogClient.fetch_page`
+is the single entry point for tools: it keeps every page Japanese, paces and
+caches requests, detects Cloudflare challenges and, when configured, retries
+them through FlareSolverr (see the `add-tabelog-access` design, D1-D7).
 """
 
+import fnmatch
+import time
+from collections.abc import Awaitable, Callable
+from http import HTTPStatus
+from types import TracebackType
+from typing import Self
+
+import anyio
 import httpx2
+import structlog
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from tabelog_mcp import __version__
+from tabelog_mcp.config import Settings
+from tabelog_mcp.tabelog.errors import (
+    ChallengeBlockedError,
+    InvalidPathError,
+    NetworkError,
+    NotFoundError,
+    UpstreamError,
+)
+from tabelog_mcp.tabelog.models import Page
 
 BASE_URL = "https://tabelog.com"
 USER_AGENT = f"tabelog-mcp/{__version__} (+https://github.com/erost/tabelog-mcp)"
+ACCEPT_LANGUAGE = "ja"
 TIMEOUT = httpx2.Timeout(10.0, connect=5.0)
 
+LOCALE_PREFIXES = frozenset({"en", "cn", "tw", "kr"})
+"""First path segments of Tabelog's translated editions; un-prefixed paths are Japanese."""
 
-def create_client(transport: httpx2.AsyncBaseTransport | None = None) -> httpx2.AsyncClient:
-    """Create the async client used for every Tabelog request.
+ROBOTS_DISALLOW = (
+    "/ad_mobile/*",
+    "/rvwr/*/visitdtl/*",
+    "/yoyaku/tabelog_booking/*",
+    "/blog/to_blog*",
+    "/btb/*",
+    "/*_disallow_bot*",
+)
+"""robots.txt `Disallow` rules for `User-agent: *` (checked 2026-12-04), as prefix globs."""
 
-    `transport` is for tests (`httpx2.MockTransport`); production code omits it.
-    """
-    return httpx2.AsyncClient(
-        base_url=BASE_URL,
-        headers={"User-Agent": USER_AGENT, "Accept-Language": "ja,en;q=0.8"},
-        timeout=TIMEOUT,
-        follow_redirects=True,
-        transport=transport,
+CHALLENGE_MARKERS = ("<title>Just a moment...</title>", "/cdn-cgi/challenge-platform/")
+"""Body markers of Cloudflare's challenge page."""
+
+BLOCKED = "blocked by a Cloudflare challenge"
+
+CACHE_MAX_ENTRIES = 128
+CLEARANCE_FALLBACK_SECONDS = 30 * 60.0
+"""Lifetime of solver clearance whose `cf_clearance` cookie has no expiry."""
+SOLVER_TIMEOUT_MARGIN = 5.0
+"""Seconds added to the FlareSolverr solve timeout for the HTTP call around it."""
+
+log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
+
+
+class Clearance(BaseModel):
+    """Cookies and User-Agent of a browser that passed the challenge (`reuse` mode)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    cookies: dict[str, str]
+    user_agent: str
+    expires_at: float
+    """Deadline on the client's monotonic clock."""
+
+
+class _SolverCookie(BaseModel):
+    name: str
+    value: str
+    domain: str = ""
+    expires: float | None = None
+
+
+class _SolverSolution(BaseModel):
+    url: str
+    status: int
+    response: str = ""
+    cookies: list[_SolverCookie] = Field(default_factory=list[_SolverCookie])
+    user_agent: str = Field(default="", alias="userAgent")
+
+
+class _SolverReply(BaseModel):
+    status: str
+    message: str = ""
+    solution: _SolverSolution | None = None
+
+
+def validate_path(path: str) -> None:
+    """Raise `InvalidPathError` unless `path` is a Japanese, crawlable tabelog.com path."""
+    if not path.startswith("/") or path.startswith("//") or "://" in path:
+        raise InvalidPathError(path, "not a tabelog.com path")
+    if path.split("/", 2)[1] in LOCALE_PREFIXES:
+        raise InvalidPathError(path, "translated editions are not used, request the Japanese path")
+    if any(fnmatch.fnmatchcase(path, rule) for rule in ROBOTS_DISALLOW):
+        raise InvalidPathError(path, "disallowed by tabelog.com's robots.txt")
+
+
+def looks_like_challenge(html: str) -> bool:
+    """Whether a page body is Cloudflare's challenge page."""
+    return any(marker in html for marker in CHALLENGE_MARKERS)
+
+
+def is_challenge(response: httpx2.Response) -> bool:
+    """Whether a tabelog.com response is a Cloudflare challenge (design D4)."""
+    if response.status_code != HTTPStatus.FORBIDDEN:
+        return False
+    return response.headers.get("cf-mitigated") == "challenge" or looks_like_challenge(
+        response.text
     )
+
+
+def _is_tabelog_domain(domain: str) -> bool:
+    return domain.lstrip(".") == "tabelog.com" or domain.endswith(".tabelog.com")
+
+
+class TabelogClient:
+    """Fetches tabelog.com pages politely; one instance per server."""
+
+    def __init__(  # noqa: PLR0913 - every collaborator is injectable for tests
+        self,
+        settings: Settings,
+        *,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        solver_transport: httpx2.AsyncBaseTransport | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], Awaitable[None]] = anyio.sleep,
+    ) -> None:
+        """Create the client. Transports are for tests; production code omits them."""
+        self._settings = settings
+        self._clock = clock
+        self._wall_clock = wall_clock
+        self._sleep = sleep
+        self._lock = anyio.Lock()
+        self._last_start: float | None = None
+        self._cache: dict[str, tuple[float, Page]] = {}
+        self._clearance: Clearance | None = None
+        self._http = httpx2.AsyncClient(
+            base_url=BASE_URL,
+            headers={"User-Agent": USER_AGENT, "Accept-Language": ACCEPT_LANGUAGE},
+            timeout=TIMEOUT,
+            follow_redirects=True,
+            transport=transport,
+        )
+        self._solver: httpx2.AsyncClient | None = None
+        if settings.flaresolverr_mode != "off" and settings.flaresolverr_url is not None:
+            self._solver = httpx2.AsyncClient(
+                base_url=str(settings.flaresolverr_url),
+                timeout=settings.flaresolverr_timeout + SOLVER_TIMEOUT_MARGIN,
+                transport=solver_transport,
+            )
+
+    async def __aenter__(self) -> Self:
+        """Use as `async with TabelogClient(settings) as client:`."""
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Close the HTTP clients."""
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Close the HTTP clients."""
+        await self._http.aclose()
+        if self._solver is not None:
+            await self._solver.aclose()
+
+    @property
+    def is_closed(self) -> bool:
+        """Whether `aclose` has run."""
+        return self._http.is_closed
+
+    @property
+    def clearance(self) -> Clearance | None:
+        """The solver clearance currently held (`reuse` mode), if any."""
+        return self._clearance
+
+    async def fetch_page(self, path: str) -> Page:
+        """Fetch a tabelog.com page, e.g. `/tokyo/A1301/A130101/13002251/`.
+
+        Raises a `TabelogError` subclass when the page cannot be fetched.
+        """
+        validate_path(path)
+        if (page := self._cached(path)) is not None:
+            return page
+        async with self._lock:
+            # Another task may have fetched it while this one waited for the lock.
+            if (page := self._cached(path)) is not None:
+                return page
+            page = await self._fetch(path)
+        self._remember(page)
+        return page
+
+    # --- cache ----------------------------------------------------------------
+
+    def _cached(self, path: str) -> Page | None:
+        entry = self._cache.get(path)
+        if entry is None:
+            return None
+        expires_at, page = entry
+        if self._clock() >= expires_at:
+            del self._cache[path]
+            return None
+        log.debug("tabelog.cache_hit", path=path)
+        return page
+
+    def _remember(self, page: Page) -> None:
+        if self._settings.cache_ttl == 0:
+            return
+        self._cache.pop(page.path, None)
+        self._cache[page.path] = (self._clock() + self._settings.cache_ttl, page)
+        while len(self._cache) > CACHE_MAX_ENTRIES:
+            del self._cache[next(iter(self._cache))]
+
+    # --- pacing ---------------------------------------------------------------
+
+    async def _wait_turn(self) -> None:
+        """Space request starts by `request_interval`. Call with the lock held."""
+        if self._last_start is not None:
+            delay = self._last_start + self._settings.request_interval - self._clock()
+            if delay > 0:
+                await self._sleep(delay)
+        self._last_start = self._clock()
+
+    # --- fetching -------------------------------------------------------------
+
+    async def _fetch(self, path: str) -> Page:
+        clearance = self._valid_clearance()
+        await self._wait_turn()
+        response = await self._get(path, clearance)
+        log.info(
+            "tabelog.fetch",
+            path=path,
+            status=response.status_code,
+            fetched_via="direct",
+            with_clearance=clearance is not None,
+        )
+        if response.status_code == HTTPStatus.OK:
+            return Page(path=path, url=str(response.url), html=response.text, fetched_via="direct")
+        if is_challenge(response):
+            if clearance is not None:
+                self._clearance = None
+                log.info("tabelog.clearance", action="dropped", reason="challenged")
+            if self._solver is None:
+                raise ChallengeBlockedError(
+                    path,
+                    f"{BLOCKED} (set TABELOG_MCP_FLARESOLVERR_MODE to retry through FlareSolverr)",
+                )
+            return await self._solve(path, self._solver)
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            raise NotFoundError(path, "no such page on tabelog.com")
+        raise UpstreamError(path, response.status_code)
+
+    async def _get(self, path: str, clearance: Clearance | None) -> httpx2.Response:
+        headers: dict[str, str] | None = None
+        if clearance is not None:
+            # Per-request headers, not the shared cookie jar: dropping the clearance
+            # leaves nothing behind. An explicit Cookie header replaces the jar's.
+            cookie = "; ".join(f"{name}={value}" for name, value in clearance.cookies.items())
+            headers = {"User-Agent": clearance.user_agent, "Cookie": cookie}
+            log.debug("tabelog.clearance", action="used")
+        try:
+            return await self._http.get(path, headers=headers)
+        except httpx2.TransportError as error:
+            log.warning("tabelog.network_error", path=path, error=type(error).__name__)
+            msg = f"could not reach tabelog.com ({type(error).__name__})"
+            raise NetworkError(path, msg) from error
+
+    async def _solve(self, path: str, solver: httpx2.AsyncClient) -> Page:
+        """Fetch a challenged page through FlareSolverr (design D3)."""
+        await self._wait_turn()
+        started = self._clock()
+        payload = {
+            "cmd": "request.get",
+            "url": f"{BASE_URL}{path}",
+            "maxTimeout": round(self._settings.flaresolverr_timeout * 1000),
+        }
+        try:
+            response = await solver.post("v1", json=payload)
+        except httpx2.TransportError as error:
+            log.warning("tabelog.solver", path=path, outcome="unreachable")
+            msg = f"{BLOCKED}; FlareSolverr failed ({type(error).__name__})"
+            raise ChallengeBlockedError(path, msg) from error
+        duration = round(self._clock() - started, 3)
+        try:
+            reply = _SolverReply.model_validate_json(response.content)
+        except ValidationError as error:
+            log.warning("tabelog.solver", path=path, outcome="unreadable", duration=duration)
+            msg = f"{BLOCKED}; FlareSolverr answered HTTP {response.status_code}"
+            raise ChallengeBlockedError(path, msg) from error
+        solution = reply.solution
+        if reply.status != "ok" or solution is None:
+            log.warning(
+                "tabelog.solver",
+                path=path,
+                outcome="failed",
+                message=reply.message,
+                duration=duration,
+            )
+            msg = f"{BLOCKED}; FlareSolverr failed ({reply.message or reply.status})"
+            raise ChallengeBlockedError(path, msg)
+        if looks_like_challenge(solution.response):
+            log.warning("tabelog.solver", path=path, outcome="still_challenged", duration=duration)
+            msg = f"{BLOCKED}; FlareSolverr did not get past it"
+            raise ChallengeBlockedError(path, msg)
+        log.info(
+            "tabelog.solver", path=path, outcome="solved", status=solution.status, duration=duration
+        )
+        if self._settings.flaresolverr_mode == "reuse":
+            self._store_clearance(solution)
+        if solution.status == HTTPStatus.NOT_FOUND:
+            raise NotFoundError(path, "no such page on tabelog.com")
+        if solution.status != HTTPStatus.OK:
+            raise UpstreamError(path, solution.status)
+        return Page(path=path, url=solution.url, html=solution.response, fetched_via="solver")
+
+    # --- clearance (reuse mode, design D3a) -----------------------------------
+
+    def _valid_clearance(self) -> Clearance | None:
+        clearance = self._clearance
+        if clearance is not None and self._clock() >= clearance.expires_at:
+            self._clearance = None
+            log.info("tabelog.clearance", action="expired")
+            return None
+        return clearance
+
+    def _store_clearance(self, solution: _SolverSolution) -> None:
+        cookies = [c for c in solution.cookies if _is_tabelog_domain(c.domain)]
+        if not cookies or not solution.user_agent:
+            log.info("tabelog.clearance", action="not_stored", reason="no cookies or user agent")
+            return
+        lifetime = CLEARANCE_FALLBACK_SECONDS
+        cf_clearance = next((c for c in cookies if c.name == "cf_clearance"), None)
+        if (
+            cf_clearance is not None
+            and cf_clearance.expires is not None
+            and cf_clearance.expires > 0
+        ):
+            lifetime = cf_clearance.expires - self._wall_clock()
+        self._clearance = Clearance(
+            cookies={c.name: c.value for c in cookies},
+            user_agent=solution.user_agent,
+            expires_at=self._clock() + lifetime,
+        )
+        log.info("tabelog.clearance", action="stored", expires_in=round(lifetime))

@@ -224,3 +224,6 @@ __marimo__/
 
 # Pyright
 .pyright/
+
+# Opt-in live test output (tests/live/test_access.py)
+live-report.json

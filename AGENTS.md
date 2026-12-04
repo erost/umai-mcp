@@ -42,7 +42,8 @@ src/tabelog_mcp/
   server.py     builds the MCPServer, registers tools
   tools/        MCP tool adapters (thin)
   tabelog/
-    client.py   the only module that does network I/O
+    client.py   the only module that does network I/O (TabelogClient)
+    errors.py   typed fetch errors (TabelogError and subclasses)
     models.py   pydantic domain models
     text.py     text normalisation
     parsers/    pure functions: HTML -> models, no I/O
@@ -51,8 +52,10 @@ tests/
   fixtures/html saved Tabelog pages
   live/         marked `live`, hits tabelog.com, opt-in (`-m live`)
 scripts/        dev/CI helpers (e.g. the image smoke test)
+compose.yaml    server + FlareSolverr for networked use
 ```
 
+- Tools fetch pages only through `TabelogClient.fetch_page` (reached via the server lifespan context). It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere.
 - Dependencies point one way: `tools → tabelog`. Nothing in `tabelog/` imports from `tools/` or `server.py`.
 - Every parser ships with an HTML fixture in `tests/fixtures/html/` and a syrupy snapshot test.
 - Never write to stdout: with the stdio transport it carries the JSON-RPC stream.
@@ -73,6 +76,7 @@ Everything goes through mise tasks; CI runs the same ones.
 | `mise run run` | Run the server locally (stdio by default) |
 | `mise run docker:build` | Build the image `tabelog-mcp:dev` (`PLATFORM=` for another platform) |
 | `mise run docker:smoke` | Smoke-test an image over both transports (`IMAGE=...`) |
+| `mise run compose:config` | Validate `compose.yaml` |
 | `mise run release:verify` | Check a release tag (`TAG=vX.Y.Z`; add `COMMIT=<rev>` before tagging) |
 | `mise run docker:publish` | Multi-arch build; pushes only with `PUSH=true` (CI) |
 
