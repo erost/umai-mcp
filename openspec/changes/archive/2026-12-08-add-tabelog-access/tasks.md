@@ -39,7 +39,7 @@
 
 - [x] 5.1 Change `create_server(settings)` to own a `TabelogClient` through the `MCPServer` lifespan, and pass the settings from `__main__.py` (design D7). Verify that `tests/unit/test_server.py` still connects with no tools, and that a new test shows the client is closed on shutdown.
 - [x] 5.2 Add `compose.yaml` (tabelog-mcp over Streamable HTTP on `127.0.0.1:8000`, with `FLARESOLVERR_MODE=reuse`, plus `flaresolverr` pinned to an exact, current release tag, not published to the host) and a `compose:config` mise task. Add the task to the Docker job in `.github/workflows/ci.yml` (design D8). Verify with `mise run compose:config`.
-- [ ] 5.3 Document in `README.md`: the new settings, Japanese-only access, the politeness defaults, the compose setup, running FlareSolverr yourself for stdio, the three solver modes (`off`/`solve`/`reuse`) with their trade-offs (latency, and the browser User-Agent sent in `reuse`), and that the solver is opt-in and bypasses the site's bot protection at the operator's discretion. Verify that the documented `docker compose up` starts both services and that the server answers on `127.0.0.1:8000/mcp`.
+- [x] 5.3 Document in `README.md`: the new settings, Japanese-only access, the politeness defaults, the compose setup, running FlareSolverr yourself for stdio, the three solver modes (`off`/`solve`/`reuse`) with their trade-offs (latency, and the browser User-Agent sent in `reuse`), and that the solver is opt-in and bypasses the site's bot protection at the operator's discretion. Verify that the documented `docker compose up` starts both services and that the server answers on `127.0.0.1:8000/mcp`.
 - [x] 5.4 Update `AGENTS.md` (layout: `tabelog/errors.py`, `compose.yaml`; commands: `compose:config`; rule: tools fetch only through `TabelogClient.fetch_page`). Verify that the file lists them.
 
 ## 6. Live research (opt-in)
@@ -49,7 +49,7 @@
 
 ## 7. Integration
 
-- [ ] 7.1 Run `mise run check` (lint, strict typecheck, tests with ≥ 90 % coverage), `mise run docker:build`, `mise run docker:smoke` and `mise run compose:config`, and verify that all pass.
+- [x] 7.1 Run `mise run check` (lint, strict typecheck, tests with ≥ 90 % coverage), `mise run docker:build`, `mise run docker:smoke` and `mise run compose:config`, and verify that all pass.
 
 ## Workflow follow-up
 
