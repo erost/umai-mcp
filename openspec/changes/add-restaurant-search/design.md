@@ -17,6 +17,8 @@ The URL anatomy below comes from pages fetched on 2026-12-08 through `fetch_page
 | `/tokyo/A1302/A130204/rstLst/pizza/?Srt=D&SrtT=rt&sort_mode=1` | 17 in total, all on one page |
 | `/tokyo/A1302/rstLst/udon/?LstCos=1&LstCosT=2&RdoCosTp=1` | 28 in total: query-string filters work on path-built URLs |
 | `/tokyo/A1302/A130203/rstLst/ryokan/`, `…/A130204/rstLst/tapioca/` | 「0件を表示／全0件」 (0 of 0) and a `.rstlist-notfound` block. The tapioca page still lists **10 suggested restaurants** with the same `.list-rst` markup, in the same container. |
+| `/tokyo/A1302/rstLst/lunch/udon/` | 「東京・日本橋でランチに使えるうどん ランキング」, 「全91件」 (91 in total, against 98 without `lunch`) |
+| `/tokyo/A1302/rstLst/lunch/` | 「東京・日本橋でランチに使えるお店 ランキング」, 「全2448件」 (2,448 in total) |
 | `/tokyo/A1399/rstLst/udon/` (no such area) | HTTP 200 via the solver, title 「お探しのページが見つかりません [食べログ]」 ("page not found"), no list |
 
 ## URL anatomy (research result)
@@ -30,12 +32,28 @@ A restaurant list is `https://tabelog.com/<location>/rstLst/<filters…>/<genre>
 | prefecture | lowercase slug | `tokyo` | One of the 47 prefectures. Without it (`/rstLst/udon/`) the search covers all of Japan (「全国」). |
 | area | `A` + 4 digits | `A1302` | 「東京・日本橋」. The first two digits are the prefecture number (13 = Tokyo). |
 | sub-area | `A` + 6 digits | `A130204` | 「人形町・小伝馬町」. Always starts with its area code. |
-| station | `R` + digits | (only the shape `/tokyo/A…/A…/R…/rstLst/lunch/` was seen in links) | A station inside the sub-area. Not probed further. |
+| station | `R` + digits | `/tokyo/A1311/A131101/R1157/rstLst/lunch/` (上野, Ueno), `/tokyo/A1307/A130701/R10651/rstLst/lunch/` (六本木, Roppongi) | A station inside the sub-area, seen in the site's lunch links. Not fetched. |
 | `rstLst` | literal | | Marks a restaurant list (`/rank/` and `/map/` are other views). |
-| `lunch` | literal | `rstLst/lunch/udon/` | Lunch view. Its links switch `SrtT` to `rtl`. |
+| `lunch` | literal | `rstLst/lunch/udon/` | Meal mode, not a genre: only places usable for lunch (see below). Combines with `cond` filters and a genre. |
 | condition | `cond` + `NN-NN-NN` | `cond14-00-00` | One filter per segment. Seen: `11-00-00` online booking, `61-00-00` seat-only booking, `14-00-00` open on Sunday, `05-00-00` all-you-can-drink, `20-00-00` cards accepted, `09-00-00` private hire, `19-00-00` parking, `10-00-00` children welcome, `10-01-00` pets, `10-04-00` takeout, `13-00-00` non-smoking, `13-00-01` smoking allowed, `04-00-0x` occasion (`00` large party, `02` alone, `04` family, `05` friends), `03-xx-00` space (`01` stylish, `02` zashiki, `04` sofa, `10` counter, `11` couple seats), `18-0x-00` drinks (`00` wine, `01` sake, `03` shochu), `00-00-00` coupons, `21-0x-00` points, `62-0x-00` course up to ¥x000, `63-0x-01` lunch budget band |
 | genre | slug or code | `udon`, `RC0123`, `RC012302` | Slugs (46 seen, below) and category codes: `RC` restaurant, `RCnn` group, `RCnnnn` genre, `RCnnnnnn` sub-genre. `MC` is ramen, `SC` café/bread/sweets, `BCnn` bars. The slug `udon` corresponds to `LstCatSD=RC012301`. |
 | page | integer | `udon/2/` | Pagination. Page 1 has no segment. 20 results per page. |
+
+#### `lunch` is a meal mode, not a genre
+
+`lunch` comes right after `rstLst/`, before any `cond` filter and the genre. It narrows the list to places usable for lunch, and a genre can still follow it:
+
+| Path | Title | Total |
+|---|---|---|
+| `/tokyo/A1302/rstLst/udon/` | 「東京・日本橋でおすすめの美味しいうどん」 (recommended udon in Nihonbashi) | 98 |
+| `/tokyo/A1302/rstLst/lunch/udon/` | 「東京・日本橋でランチに使えるうどん ランキング」 (udon places usable for lunch, ranked) | 91 |
+| `/tokyo/A1302/rstLst/lunch/` | 「東京・日本橋でランチに使えるお店 ランキング」 (places usable for lunch, ranked) | 2,448 |
+
+The site's lunch links use the lunch variants of the other parameters: `SrtT=rtl` (lunch ranking), `RdoCosTp=1` (budget filters apply to the lunch budget), and `cond63-0x-01` lunch budget bands (`rstLst/lunch/cond63-01-01/udon/` is up to ¥1,000). Without sort parameters, a lunch page is already a ranking. No `dinner` or `breakfast` segment was seen; other times of day exist only as the `LstRev` query filter.
+
+Because lunch has its own ranking, budget and titles, a later change may offer it as **its own MCP tool** (a lunch search next to the general restaurant search) instead of an option on the general one. The prototype leaves it out, and the `Genre` enum doesn't contain `lunch` (D3).
+
+#### Genres
 
 Genre slugs seen on the fetched pages, which the prototype supports (D3):
 `washoku japanese sushi seafood soba udon unagi tempura tonkatsu kushiage yakitori okonomiyaki monjya teishoku yoshoku hamburgersteak french italian pasta pizza bistro spain steak hamburger chinese gyouza korea thai ramen curry nabe motsu syabusyabu okinawafood yakiniku horumon izakaya bar ryokan viking cafe kissaten pan sweets cake tapioca`.
@@ -71,7 +89,7 @@ The search form (`GET /rstLst/`) sends all of these at once, with `pal=<prefectu
 - A parser that handles every page shape seen above and fails loudly on anything else.
 
 **Non-Goals:**
-- Catalogues for turning names (「日本橋」, "udon") into codes, and stations, keyword search, `cond` and budget filters, lunch view, pagination. The anatomy above is the reference for those later changes.
+- Catalogues for turning names (「日本橋」, "udon") into codes, and stations, keyword search, `cond` and budget filters, the `lunch` meal mode (a candidate for its own MCP tool), pagination. The anatomy above is the reference for those later changes.
 - An MCP tool or any change to `server.py`.
 - Parsing restaurant detail pages, photos or the review excerpt shown in the list.
 
@@ -97,7 +115,7 @@ A model validator requires `area` when `sub_area` is set, and requires `sub_area
 The prefecture is pattern-checked, not enumerated: the 47 slugs aren't verified yet, and a wrong slug comes back as a not-found page (D4). The patterns allow nothing that could form another path segment (no `/`, `.`, `?`), so a query can't turn into a different kind of page. `fetch_page`'s own path validation still applies on top.
 
 ### D3. Genres as a `StrEnum` of verified slugs
-`Genre` is a `StrEnum` of the 46 slugs listed above, the "reduced set" the issue asks for. This choice rejects `lunch`, `condNN-…`, page numbers and `RC` codes, which would change what the page is. Category codes and genre names are left for a later catalogue change.
+`Genre` is a `StrEnum` of the 46 slugs listed above, the "reduced set" the issue asks for. This choice rejects `lunch` (a meal mode, not a genre), `condNN-…`, page numbers and `RC` codes, which would change what the page is. Category codes and genre names are left for a later catalogue change.
 
 `Sort` is a `StrEnum` (`standard`, `ranking`, `review_count`, `new_open`). A module-level mapping gives each one its query parameters (empty for `standard`).
 
@@ -161,4 +179,4 @@ Additive. Only new modules and models; `TabelogError` gains two subclasses. Roll
 ## Open Questions
 
 - What `sort_mode=1` changes: the ranking was identical without it. We send it because the site does. Worth checking on a larger result set when ranking matters to a tool.
-- The station (`R…`) segment and its codes, for the later location catalogue.
+- How station (`R…`) codes are assigned and listed, for the later location catalogue. Two real codes are known (`R1157` Ueno, `R10651` Roppongi), but no station page was fetched.
