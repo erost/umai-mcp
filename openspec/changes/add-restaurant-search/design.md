@@ -19,6 +19,9 @@ The URL anatomy below comes from pages fetched on 2026-12-08 through `fetch_page
 | `/tokyo/A1302/A130203/rstLst/ryokan/`, `…/A130204/rstLst/tapioca/` | 「0件を表示／全0件」 (0 of 0) and a `.rstlist-notfound` block. The tapioca page still lists **10 suggested restaurants** with the same `.list-rst` markup, in the same container. |
 | `/tokyo/A1302/rstLst/lunch/udon/` | 「東京・日本橋でランチに使えるうどん ランキング」, 「全91件」 (91 in total, against 98 without `lunch`) |
 | `/tokyo/A1302/rstLst/lunch/` | 「東京・日本橋でランチに使えるお店 ランキング」, 「全2448件」 (2,448 in total) |
+| `/<prefecture>/` for all 47 prefectures (2026-12-10, solver off) | All load directly, without a challenge. Every area link on each page starts with the same two digits, `01` (`hokkaido`) to `47` (`okinawa`) in the standard prefecture order |
+| `/osaka/A2701/A270202/`, `/tokyo/A1311/A131101/R1157/` (2026-12-10, solver off) | Load directly. The canonical URL and breadcrumbs give the full hierarchy, e.g. 上野駅 (Ueno station) → 上野・御徒町・湯島 → 上野・浅草・日暮里 → 東京都 |
+| `/osaka/A2702/`, `/osaka/A2702/A270202/`, `/tokyo/A1302/A131101/` (2026-12-10) | HTTP 404: the site checks that an area and sub-area belong together |
 | `/tokyo/A1399/rstLst/udon/` (no such area) | HTTP 200 via the solver, title 「お探しのページが見つかりません [食べログ]」 ("page not found"), no list |
 
 ## URL anatomy (research result)
@@ -29,15 +32,25 @@ A restaurant list is `https://tabelog.com/<location>/rstLst/<filters…>/<genre>
 
 | Segment | Form | Example | Meaning |
 |---|---|---|---|
-| prefecture | lowercase slug | `tokyo` | One of the 47 prefectures. Without it (`/rstLst/udon/`) the search covers all of Japan (「全国」). |
-| area | `A` + 4 digits | `A1302` | 「東京・日本橋」. The first two digits are the prefecture number (13 = Tokyo). |
-| sub-area | `A` + 6 digits | `A130204` | 「人形町・小伝馬町」. Always starts with its area code. |
-| station | `R` + digits | `/tokyo/A1311/A131101/R1157/rstLst/lunch/` (上野, Ueno), `/tokyo/A1307/A130701/R10651/rstLst/lunch/` (六本木, Roppongi) | A station inside the sub-area, seen in the site's lunch links. Not fetched. |
+| prefecture | lowercase slug | `tokyo` | One of the 47 prefectures (see Location hierarchy). Without it (`/rstLst/udon/`) the search covers all of Japan (「全国」). |
+| area | `A` + 4 digits | `A1302` | 「東京・日本橋」. The first two digits are the prefecture code (13 = Tokyo). |
+| sub-area | `A` + 6 digits | `A130204` | 「人形町・小伝馬町」. Its first two digits are the prefecture code. It usually starts with its area code, but not always (see Location hierarchy). |
+| station | `R` + digits | `/tokyo/A1311/A131101/R1157/` (上野駅, Ueno station), `R10651` (六本木, Roppongi), `R250` (麻生駅, Sapporo), `R10742` (県庁前駅, Naha) | A station inside the sub-area. One nationwide series of varying length, unrelated to the area code. |
 | `rstLst` | literal | | Marks a restaurant list (`/rank/` and `/map/` are other views). |
 | `lunch` | literal | `rstLst/lunch/udon/` | Meal mode, not a genre: only places usable for lunch (see below). Combines with `cond` filters and a genre. |
 | condition | `cond` + `NN-NN-NN` | `cond14-00-00` | One filter per segment. Seen: `11-00-00` online booking, `61-00-00` seat-only booking, `14-00-00` open on Sunday, `05-00-00` all-you-can-drink, `20-00-00` cards accepted, `09-00-00` private hire, `19-00-00` parking, `10-00-00` children welcome, `10-01-00` pets, `10-04-00` takeout, `13-00-00` non-smoking, `13-00-01` smoking allowed, `04-00-0x` occasion (`00` large party, `02` alone, `04` family, `05` friends), `03-xx-00` space (`01` stylish, `02` zashiki, `04` sofa, `10` counter, `11` couple seats), `18-0x-00` drinks (`00` wine, `01` sake, `03` shochu), `00-00-00` coupons, `21-0x-00` points, `62-0x-00` course up to ¥x000, `63-0x-01` lunch budget band |
 | genre | slug or code | `udon`, `RC0123`, `RC012302` | Slugs (46 seen, below) and category codes: `RC` restaurant, `RCnn` group, `RCnnnn` genre, `RCnnnnnn` sub-genre. `MC` is ramen, `SC` café/bread/sweets, `BCnn` bars. The slug `udon` corresponds to `LstCatSD=RC012301`. |
 | page | integer | `udon/2/` | Pagination. Page 1 has no segment. 20 results per page. |
+
+#### Location hierarchy
+
+The depth of a location is given by the shape of each segment: prefecture slug → area `A####` → sub-area `A######` → station `R…`. What the codes tell us, checked on 2026-12-10 against the 47 prefecture pages plus Osaka and Tokyo area pages:
+
+- **Prefecture code.** The first two digits of every area and sub-area code are the prefecture's code, the standard Japanese prefecture number: `hokkaido` 01, `aomori` 02, `iwate` 03, `miyagi` 04, `akita` 05, `yamagata` 06, `fukushima` 07, `ibaraki` 08, `tochigi` 09, `gunma` 10, `saitama` 11, `chiba` 12, `tokyo` 13, `kanagawa` 14, `niigata` 15, `toyama` 16, `ishikawa` 17, `fukui` 18, `yamanashi` 19, `nagano` 20, `gifu` 21, `shizuoka` 22, `aichi` 23, `mie` 24, `shiga` 25, `kyoto` 26, `osaka` 27, `hyogo` 28, `nara` 29, `wakayama` 30, `tottori` 31, `shimane` 32, `okayama` 33, `hiroshima` 34, `yamaguchi` 35, `tokushima` 36, `kagawa` 37, `ehime` 38, `kochi` 39, `fukuoka` 40, `saga` 41, `nagasaki` 42, `kumamoto` 43, `oita` 44, `miyazaki` 45, `kagoshima` 46, `okinawa` 47. All 47 slugs were fetched, and each page's area links carry only its own code.
+- **Sub-areas don't always start with their area code.** That holds in Tokyo and Okinawa. Big cities, however, have one area whose sub-areas come from several code ranges: 大阪市 (Osaka city, `A2701`) holds `A270202` (難波, Namba), `A270203` (天王寺, Tennoji) and `A270402` (天保山, Tempozan), and 札幌市 (Sapporo, `A0101`) holds `A010201` and `A010302`. 6 of the 15 area/sub-area pairs linked from `/osaka/` and 7 of 18 from `/hokkaido/` are like this. The "middle" codes are not areas: `/osaka/A2702/` is a 404.
+- **The site checks that an area and sub-area belong together.** `/osaka/A2701/A270202/` loads, while `/osaka/A2702/A270202/` and `/tokyo/A1302/A131101/` are 404s. So the only safe local rules are the prefecture code and the shapes; whether a pair exists is the site's answer, or later the location cache's.
+- **Station codes** are one nationwide series (`R250` in Sapporo, `R10742` in Naha), so only the site or a catalogue can tell which sub-area a station is in.
+- **Location pages are cheap.** Prefecture, area, sub-area and station top pages all loaded directly, unlike list pages. Their links, canonical URLs and breadcrumbs are enough to build the planned location cache without the solver.
 
 #### `lunch` is a meal mode, not a genre
 
@@ -89,7 +102,7 @@ The search form (`GET /rstLst/`) sends all of these at once, with `pal=<prefectu
 - A parser that handles every page shape seen above and fails loudly on anything else.
 
 **Non-Goals:**
-- Catalogues for turning names (「日本橋」, "udon") into codes, and stations, keyword search, `cond` and budget filters, the `lunch` meal mode (a candidate for its own MCP tool), pagination. The anatomy above is the reference for those later changes.
+- The location cache (all areas, sub-areas and stations, so names like 「日本橋」 can be turned into codes and pairs checked without hitting the site) and a genre catalogue. Also stations, keyword search, `cond` and budget filters, the `lunch` meal mode (a candidate for its own MCP tool), pagination. The anatomy above is the reference for those later changes.
 - An MCP tool or any change to `server.py`.
 - Parsing restaurant detail pages, photos or the review excerpt shown in the list.
 
@@ -104,15 +117,22 @@ The path form is shorter than the form's `GET /rstLst/?pal=…&LstPrf=…` varia
 
 ### D2. A validated query model
 `SearchQuery` in `models.py`, a frozen pydantic model:
-- `prefecture: str`, pattern `^[a-z]+$`;
+- `prefecture: Prefecture`;
 - `area: str | None`, pattern `^A\d{4}$`;
 - `sub_area: str | None`, pattern `^A\d{6}$`;
 - `genre: Genre | None`;
 - `sort: Sort = Sort.STANDARD`.
 
-A model validator requires `area` when `sub_area` is set, and requires `sub_area` to start with `area`. Invalid input raises a new `InvalidQueryError` (see D5). The pydantic `ValidationError` is wrapped, so callers see one error family. A search with an invalid query never reaches `fetch_page`.
+`Prefecture` is a `StrEnum` of the 47 slugs, with each one's two-digit code (see Location hierarchy). A model validator checks:
+- `sub_area` requires `area`;
+- `area[1:3]` equals the prefecture's code;
+- `sub_area[1:3]` equals `area[1:3]`.
 
-The prefecture is pattern-checked, not enumerated: the 47 slugs aren't verified yet, and a wrong slug comes back as a not-found page (D4). The patterns allow nothing that could form another path segment (no `/`, `.`, `?`), so a query can't turn into a different kind of page. `fetch_page`'s own path validation still applies on top.
+It deliberately doesn't require `sub_area` to start with `area`, because Osaka and Sapporo file sub-areas under a city area with a different code. Invalid input raises a new `InvalidQueryError` (see D5). The pydantic `ValidationError` is wrapped, so callers see one error family. A search with an invalid query never reaches `fetch_page`.
+
+Whether an area or a pair really exists is not checked locally: tabelog.com answers with a not-found page (D4), and the planned location cache will make that check offline later. The enums and patterns allow nothing that could form another path segment (no `/`, `.`, `?`), so a query can't turn into a different kind of page. `fetch_page`'s own path validation still applies on top.
+
+*Alternative:* require `sub_area` to start with `area`. Rejected: it would refuse valid searches such as Namba (`/osaka/A2701/A270202/`).
 
 ### D3. Genres as a `StrEnum` of verified slugs
 `Genre` is a `StrEnum` of the 46 slugs listed above, the "reduced set" the issue asks for. This choice rejects `lunch` (a meal mode, not a genre), `condNN-…`, page numbers and `RC` codes, which would change what the page is. Category codes and genre names are left for a later catalogue change.
@@ -179,4 +199,4 @@ Additive. Only new modules and models; `TabelogError` gains two subclasses. Roll
 ## Open Questions
 
 - What `sort_mode=1` changes: the ranking was identical without it. We send it because the site does. Worth checking on a larger result set when ranking matters to a tool.
-- How station (`R…`) codes are assigned and listed, for the later location catalogue. Two real codes are known (`R1157` Ueno, `R10651` Roppongi), but no station page was fetched.
+- How to list every station of a sub-area, for the location cache. Station top pages load directly and their breadcrumbs give the parents, so this is a matter of finding the list page, not a design question.
