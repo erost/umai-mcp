@@ -8,14 +8,14 @@ Finding restaurants is the server's core use, and on tabelog.com a search is jus
 
 - Document the anatomy of tabelog.com restaurant-list URLs in `design.md`: the location path (prefecture, area, sub-area, station), the genre segment (slug or `RC` code), the `cond..` path filters, the `lunch` meal mode, pagination, and the query parameters for sorting (`Srt`, `SrtT`, `sort_mode`), budget (`LstCos`, `LstCosT`, `RdoCosTp`), and the other filters seen on the site. The design is based on pages fetched on 2026-12-08.
 - Add a search prototype in `tabelog/` (no MCP tool) that takes a **reduced** set of parameters:
-  - a prefecture slug, an optional area code and an optional sub-area code;
+  - one of the 47 prefecture slugs, an optional area code and an optional sub-area code, whose first two digits must match the prefecture's code;
   - an optional genre from a fixed set of slugs seen on the site;
   - a sort order: standard (the site default), ranking, most reviews, or newly opened.
 
   It builds the Japanese search path, fetches the **first page only** through `TabelogClient.fetch_page`, and returns the total count plus the restaurants listed on that page: id, name, URL, rating, review count, dinner and lunch budget, and similar fields. Promoted entries are left out.
 - Invalid queries fail before any request. An unknown location, which tabelog.com shows as a "page not found" page with status 200, is reported as not found. A page whose layout the parser doesn't recognise fails with a clear parse error, not with empty results.
 - Add saved list pages as HTML fixtures with snapshot tests, and an opt-in live test (`-m live`) that runs a few real searches and checks the parser still matches the site.
-- Out of scope: an MCP tool, pagination (later pages), keyword search, budget and `cond` filters, the `lunch` meal mode (documented as a candidate for its own MCP tool), station locations, and catalogues of area codes and genres. The design documents them for later changes.
+- Out of scope: an MCP tool, pagination (later pages), keyword search, budget and `cond` filters, the `lunch` meal mode (documented as a candidate for its own MCP tool), station locations, and the planned location cache and genre catalogue. The design documents them for later changes.
 
 ## Capabilities
 

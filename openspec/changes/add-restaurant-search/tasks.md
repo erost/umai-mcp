@@ -3,7 +3,12 @@
 ## 1. Query model and path building
 
 - [ ] 1.1 Add `InvalidQueryError` and `ParseError` to `tabelog/errors.py`, and widen the module docstring (design D5). Verify with `tests/unit/test_errors.py` cases asserting both are `TabelogError`s and that their messages include the path or query description.
-- [ ] 1.2 Add `Genre` (`StrEnum` of the 46 slugs in the design's URL anatomy) and `Sort` (`standard`, `ranking`, `review_count`, `new_open`) to `tabelog/models.py`, and add the frozen `SearchQuery` with the patterns and the area/sub-area validator (design D2, D3). Verify with unit tests: each malformed prefecture, area and sub-area from the spec is rejected; a sub-area without an area, or outside its area, is rejected; `lunch`, `cond04-00-00` and `pizza/2` are not valid genres.
+- [ ] 1.2 Add `Prefecture` (`StrEnum` of the 47 slugs with their two-digit codes), `Genre` (`StrEnum` of the 46 slugs in the design's URL anatomy) and `Sort` (`standard`, `ranking`, `review_count`, `new_open`) to `tabelog/models.py`, and add the frozen `SearchQuery` with the patterns and the location validator (design D2, D3). Verify with unit tests:
+  - the 47 codes are `01`–`47` in the design's order;
+  - `tokio` and each malformed prefecture, area and sub-area from the spec are rejected;
+  - a sub-area without an area is rejected, as are an area or sub-area from another prefecture;
+  - `osaka` / `A2701` / `A270202` is accepted;
+  - `lunch`, `cond04-00-00` and `pizza/2` are not valid genres.
 - [ ] 1.3 Add `build_search_path(query)` in a new `tabelog/search.py`, with the sort parameter mapping (design D1). It wraps pydantic validation failures in `InvalidQueryError`. Verify with parametrised unit tests for every path scenario in the spec, including the issue's example `/tokyo/A1302/rstLst/udon/?Srt=D&SrtT=rt&sort_mode=1`, no query string for `standard`, and `Srt=D&SrtT=rvcn` / `Srt=D&SrtT=nod`. Also verify that every built path passes the client's `validate_path`.
 
 ## 2. Result-page parser

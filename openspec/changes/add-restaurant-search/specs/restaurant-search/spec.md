@@ -7,7 +7,7 @@ Defines how a restaurant search query (location, genre, sort order) becomes a ta
 ## ADDED Requirements
 
 ### Requirement: Search location is a prefecture with optional area and sub-area
-A search SHALL take a prefecture slug (lowercase ASCII letters, e.g. `tokyo`), an optional area code (`A` and 4 digits, e.g. `A1302`) and an optional sub-area code (`A` and 6 digits, e.g. `A130204`). A sub-area SHALL require an area and SHALL begin with that area's code. Before any request is sent, the system SHALL reject a query that breaks these rules with an invalid-query error.
+A search SHALL take a prefecture, which MUST be one of the 47 supported prefecture slugs (e.g. `tokyo`), an optional area code (`A` and 4 digits, e.g. `A1302`) and an optional sub-area code (`A` and 6 digits, e.g. `A130204`). A sub-area SHALL require an area. Before any request is sent, the system SHALL reject a query that breaks these rules with an invalid-query error.
 
 #### Scenario: Prefecture only
 - **WHEN** a search is made for prefecture `tokyo` with no area and no genre
@@ -21,12 +21,27 @@ A search SHALL take a prefecture slug (lowercase ASCII letters, e.g. `tokyo`), a
 - **WHEN** a search gives sub-area `A130204` but no area
 - **THEN** it fails with an invalid-query error and no request is sent
 
-#### Scenario: Sub-area outside its area is rejected
-- **WHEN** a search gives area `A1302` and sub-area `A130101`
+#### Scenario: Unknown prefecture is rejected
+- **WHEN** a search gives prefecture `tokio`
 - **THEN** it fails with an invalid-query error and no request is sent
 
 #### Scenario: Malformed codes are rejected
 - **WHEN** a search gives prefecture `Tokyo/../en`, or area `1302`, or sub-area `A13020`
+- **THEN** it fails with an invalid-query error and no request is sent
+
+### Requirement: Location codes belong to the chosen prefecture
+Each prefecture has a two-digit code (`01` Hokkaido to `47` Okinawa; `13` is Tokyo). An area code's first two digits SHALL equal the prefecture's code, and a sub-area code's first two digits SHALL equal the area's. The system SHALL NOT require a sub-area code to start with the full area code, because tabelog.com files some sub-areas under a city area with a different code. Before any request is sent, the system SHALL reject a query that breaks these rules with an invalid-query error.
+
+#### Scenario: Sub-area filed under a city area is accepted
+- **WHEN** a search is made for prefecture `osaka`, area `A2701` (Osaka city) and sub-area `A270202` (Namba)
+- **THEN** the page requested starts with `/osaka/A2701/A270202/rstLst/`
+
+#### Scenario: Area from another prefecture is rejected
+- **WHEN** a search gives prefecture `osaka` and area `A1302`
+- **THEN** it fails with an invalid-query error and no request is sent
+
+#### Scenario: Sub-area from another prefecture is rejected
+- **WHEN** a search gives prefecture `tokyo`, area `A1302` and sub-area `A270202`
 - **THEN** it fails with an invalid-query error and no request is sent
 
 ### Requirement: Genre comes from a supported set
@@ -94,6 +109,10 @@ When tabelog.com answers a search with its "page not found" page, even with HTTP
 
 #### Scenario: Unknown area
 - **WHEN** a search is made for prefecture `tokyo` and area `A1399`, which does not exist
+- **THEN** it fails with a not-found error
+
+#### Scenario: Area and sub-area that don't belong together
+- **WHEN** a search is made for prefecture `tokyo`, area `A1302` and sub-area `A131101`, which belongs to area `A1311`
 - **THEN** it fails with a not-found error
 
 ### Requirement: Unrecognised result pages fail clearly
