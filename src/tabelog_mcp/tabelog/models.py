@@ -25,63 +25,68 @@ class Page(BaseModel):
 
 
 class Prefecture(StrEnum):
-    """The 47 prefectures, as Tabelog's path slugs, in prefecture-code order (01-47)."""
+    """The 47 prefectures, as Tabelog's path slugs, each with its two-digit prefecture code.
 
-    HOKKAIDO = "hokkaido"
-    AOMORI = "aomori"
-    IWATE = "iwate"
-    MIYAGI = "miyagi"
-    AKITA = "akita"
-    YAMAGATA = "yamagata"
-    FUKUSHIMA = "fukushima"
-    IBARAKI = "ibaraki"
-    TOCHIGI = "tochigi"
-    GUNMA = "gunma"
-    SAITAMA = "saitama"
-    CHIBA = "chiba"
-    TOKYO = "tokyo"
-    KANAGAWA = "kanagawa"
-    NIIGATA = "niigata"
-    TOYAMA = "toyama"
-    ISHIKAWA = "ishikawa"
-    FUKUI = "fukui"
-    YAMANASHI = "yamanashi"
-    NAGANO = "nagano"
-    GIFU = "gifu"
-    SHIZUOKA = "shizuoka"
-    AICHI = "aichi"
-    MIE = "mie"
-    SHIGA = "shiga"
-    KYOTO = "kyoto"
-    OSAKA = "osaka"
-    HYOGO = "hyogo"
-    NARA = "nara"
-    WAKAYAMA = "wakayama"
-    TOTTORI = "tottori"
-    SHIMANE = "shimane"
-    OKAYAMA = "okayama"
-    HIROSHIMA = "hiroshima"
-    YAMAGUCHI = "yamaguchi"
-    TOKUSHIMA = "tokushima"
-    KAGAWA = "kagawa"
-    EHIME = "ehime"
-    KOCHI = "kochi"
-    FUKUOKA = "fukuoka"
-    SAGA = "saga"
-    NAGASAKI = "nagasaki"
-    KUMAMOTO = "kumamoto"
-    OITA = "oita"
-    MIYAZAKI = "miyazaki"
-    KAGOSHIMA = "kagoshima"
-    OKINAWA = "okinawa"
+    The code starts the prefecture's area codes (`tokyo` -> `13`, `A1301`). Codes are
+    written out, not derived from member order, so reordering members changes nothing.
+    """
 
-    @property
-    def code(self) -> str:
-        """The two-digit prefecture code that starts its area codes (`tokyo` -> `13`)."""
-        return _PREFECTURE_CODES[self]
+    code: str
 
+    def __new__(cls, slug: str, code: str) -> Self:
+        """Make a member whose value is the slug and which carries its code."""
+        member = str.__new__(cls, slug)
+        member._value_ = slug
+        member.code = code
+        return member
 
-_PREFECTURE_CODES = {prefecture: f"{i:02d}" for i, prefecture in enumerate(Prefecture, start=1)}
+    HOKKAIDO = "hokkaido", "01"
+    AOMORI = "aomori", "02"
+    IWATE = "iwate", "03"
+    MIYAGI = "miyagi", "04"
+    AKITA = "akita", "05"
+    YAMAGATA = "yamagata", "06"
+    FUKUSHIMA = "fukushima", "07"
+    IBARAKI = "ibaraki", "08"
+    TOCHIGI = "tochigi", "09"
+    GUNMA = "gunma", "10"
+    SAITAMA = "saitama", "11"
+    CHIBA = "chiba", "12"
+    TOKYO = "tokyo", "13"
+    KANAGAWA = "kanagawa", "14"
+    NIIGATA = "niigata", "15"
+    TOYAMA = "toyama", "16"
+    ISHIKAWA = "ishikawa", "17"
+    FUKUI = "fukui", "18"
+    YAMANASHI = "yamanashi", "19"
+    NAGANO = "nagano", "20"
+    GIFU = "gifu", "21"
+    SHIZUOKA = "shizuoka", "22"
+    AICHI = "aichi", "23"
+    MIE = "mie", "24"
+    SHIGA = "shiga", "25"
+    KYOTO = "kyoto", "26"
+    OSAKA = "osaka", "27"
+    HYOGO = "hyogo", "28"
+    NARA = "nara", "29"
+    WAKAYAMA = "wakayama", "30"
+    TOTTORI = "tottori", "31"
+    SHIMANE = "shimane", "32"
+    OKAYAMA = "okayama", "33"
+    HIROSHIMA = "hiroshima", "34"
+    YAMAGUCHI = "yamaguchi", "35"
+    TOKUSHIMA = "tokushima", "36"
+    KAGAWA = "kagawa", "37"
+    EHIME = "ehime", "38"
+    KOCHI = "kochi", "39"
+    FUKUOKA = "fukuoka", "40"
+    SAGA = "saga", "41"
+    NAGASAKI = "nagasaki", "42"
+    KUMAMOTO = "kumamoto", "43"
+    OITA = "oita", "44"
+    MIYAZAKI = "miyazaki", "45"
+    KAGOSHIMA = "kagoshima", "46"
+    OKINAWA = "okinawa", "47"
 
 
 class Genre(StrEnum):

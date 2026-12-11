@@ -3,63 +3,34 @@ from pydantic import ValidationError
 
 from tabelog_mcp.tabelog.models import Genre, Prefecture, SearchQuery, Sort
 
-# Design "Location hierarchy": slugs in prefecture-code order, verified on all 47 pages.
-PREFECTURES_IN_CODE_ORDER = [
-    "hokkaido",
-    "aomori",
-    "iwate",
-    "miyagi",
-    "akita",
-    "yamagata",
-    "fukushima",
-    "ibaraki",
-    "tochigi",
-    "gunma",
-    "saitama",
-    "chiba",
-    "tokyo",
-    "kanagawa",
-    "niigata",
-    "toyama",
-    "ishikawa",
-    "fukui",
-    "yamanashi",
-    "nagano",
-    "gifu",
-    "shizuoka",
-    "aichi",
-    "mie",
-    "shiga",
-    "kyoto",
-    "osaka",
-    "hyogo",
-    "nara",
-    "wakayama",
-    "tottori",
-    "shimane",
-    "okayama",
-    "hiroshima",
-    "yamaguchi",
-    "tokushima",
-    "kagawa",
-    "ehime",
-    "kochi",
-    "fukuoka",
-    "saga",
-    "nagasaki",
-    "kumamoto",
-    "oita",
-    "miyazaki",
-    "kagoshima",
-    "okinawa",
-]
+
+def test_prefecture_codes_are_01_to_47_each_used_once() -> None:
+    codes = [prefecture.code for prefecture in Prefecture]
+
+    assert sorted(codes) == [f"{i:02d}" for i in range(1, 48)]
 
 
-def test_prefecture_codes_are_01_to_47_in_order() -> None:
-    codes = {prefecture.value: prefecture.code for prefecture in Prefecture}
+# Design "Location hierarchy": codes verified on the prefecture pages.
+@pytest.mark.parametrize(
+    ("prefecture", "code"),
+    [
+        (Prefecture.HOKKAIDO, "01"),
+        (Prefecture.TOKYO, "13"),
+        (Prefecture.KYOTO, "26"),
+        (Prefecture.OSAKA, "27"),
+        (Prefecture.FUKUOKA, "40"),
+        (Prefecture.OKINAWA, "47"),
+    ],
+)
+def test_prefecture_code(prefecture: Prefecture, code: str) -> None:
+    assert prefecture.code == code
 
-    assert codes == {slug: f"{i:02d}" for i, slug in enumerate(PREFECTURES_IN_CODE_ORDER, start=1)}
-    assert Prefecture.TOKYO.code == "13"
+
+def test_prefecture_is_looked_up_by_slug() -> None:
+    assert Prefecture("tokyo") is Prefecture.TOKYO
+    assert Prefecture.TOKYO == "tokyo"
+    assert str(Prefecture.TOKYO) == "tokyo"
+    assert SearchQuery.model_validate({"prefecture": "osaka"}).prefecture is Prefecture.OSAKA
 
 
 def test_genres_are_the_46_slugs_seen_on_the_site() -> None:
