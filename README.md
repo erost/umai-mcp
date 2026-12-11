@@ -104,6 +104,22 @@ mise run docker:build && mise run docker:smoke
 mise run test -m live    # opt-in: real requests to tabelog.com (see tests/live/)
 ```
 
+Parser fixtures in `tests/fixtures/html/` are synthetic: they keep the structure the
+parser reads from a real page, with generated names, ids and numbers. `capture_fixture.py`
+saves the real page to the gitignored `tests/fixtures/raw/` and synthesizes the fixture from
+it; list pages are challenged, so capturing needs the solver configured (see above), e.g.
+after tabelog.com changes its markup:
+
+```sh
+TABELOG_MCP_FLARESOLVERR_MODE=solve TABELOG_MCP_FLARESOLVERR_URL=http://127.0.0.1:8191 \
+  uv run python scripts/capture_fixture.py '/tokyo/A1302/rstLst/udon/' restaurant_list_standard --items 5
+uv run python scripts/synthesize_fixture.py restaurant_list_standard --items 5   # again, offline
+mise run test --snapshot-update   # then review the snapshot diff
+```
+
+Options: `--items N` (keep the first N restaurants), `--total N` (result count), `--seed N`
+(random values), `--name FORMAT` (default `Restaurant {n}`).
+
 See [AGENTS.md](AGENTS.md) for the stack, conventions and all tasks.
 
 ## Releasing

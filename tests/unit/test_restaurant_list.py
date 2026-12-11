@@ -1,0 +1,135 @@
+from pathlib import Path
+
+import pytest
+from selectolax.lexbor import LexborHTMLParser
+from syrupy.assertion import SnapshotAssertion
+
+from tabelog_mcp.tabelog.errors import NotFoundError, ParseError
+from tabelog_mcp.tabelog.models import Page
+from tabelog_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
+
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "html"
+PATH = "/tokyo/A1302/rstLst/udon/"
+
+
+def page(html: str, path: str = PATH) -> Page:
+    return Page(path=path, url=f"https://tabelog.com{path}", html=html, fetched_via="solver")
+
+
+def fixture(name: str) -> Page:
+    return page((FIXTURES / f"restaurant_list_{name}.html").read_text())
+
+
+def item(body: str, rst_id: str = "13000001") -> str:
+    """A minimal restaurant list item, as the site marks it up."""
+    return (
+        f'<div class="list-rst" data-rst-id="{rst_id}">'
+        '<a class="list-rst__rst-name-target" '
+        f'href="https://tabelog.com/tokyo/A1302/A130201/{rst_id}/">店</a>{body}</div>'
+    )
+
+
+def list_page(total: str, *items: str) -> Page:
+    return page(
+        "<html lang='ja'><head><title>一覧 | 食べログ</title></head><body>"
+        f'<div class="c-page-count">全 {total} 件</div>'
+        f'<div class="js-rstlist-info">{"".join(items)}</div></body></html>'
+    )
+
+
+@pytest.mark.parametrize("name", ["ranking", "standard", "small", "no_match"])
+def test_snapshot(name: str, snapshot: SnapshotAssertion) -> None:
+    assert parse_restaurant_list(fixture(name)).model_dump() == snapshot
+
+
+def test_ranking_page() -> None:
+    results = parse_restaurant_list(fixture("ranking"))
+
+    assert results.path == PATH
+    assert results.total == 98
+    assert [r.rank for r in results.restaurants] == [1, 2, 3, 4, 5]
+    first = results.restaurants[0]
+    assert (first.id, first.name) == ("13000001", "Restaurant 1")
+    assert first.url == "https://tabelog.com/tokyo/A1302/A130201/13000001/"
+    assert first.rating is not None
+    assert first.review_count is not None
+
+
+def test_promoted_entry_is_skipped() -> None:
+    html = (FIXTURES / "restaurant_list_ranking.html").read_text()
+    listed = LexborHTMLParser(html).css(".js-rstlist-info .list-rst")
+
+    assert len(listed) == 6  # 5 restaurants and one promoted entry without an id
+    assert len(parse_restaurant_list(page(html)).restaurants) == 5
+
+
+def test_standard_order_has_no_ranks() -> None:
+    results = parse_restaurant_list(fixture("standard"))
+
+    assert results.total == 98
+    assert len(results.restaurants) == 5
+    assert {r.rank for r in results.restaurants} == {None}
+
+
+def test_no_match_ignores_suggestions() -> None:
+    html = (FIXTURES / "restaurant_list_no_match.html").read_text()
+    suggestions = LexborHTMLParser(html).css(".js-rstlist-info .list-rst[data-rst-id]")
+    results = parse_restaurant_list(page(html))
+
+    assert suggestions  # the page does list restaurants...
+    assert results.total == 0
+    assert results.restaurants == ()  # ...but none of them match
+
+
+def test_not_found_page() -> None:
+    with pytest.raises(NotFoundError) as caught:
+        parse_restaurant_list(fixture("not_found"))
+
+    assert caught.value.path == PATH
+
+
+def test_missing_budget_is_none() -> None:
+    results = parse_restaurant_list(fixture("small"))
+
+    no_budget = results.restaurants[15]  # lists neither a dinner nor a lunch budget
+    assert (no_budget.dinner_budget, no_budget.lunch_budget) == (None, None)
+
+
+def test_challenge_page_is_a_parse_error() -> None:
+    with pytest.raises(ParseError):
+        parse_restaurant_list(page((FIXTURES / "cloudflare_challenge.html").read_text()))
+
+
+def test_positive_total_without_items_is_a_parse_error() -> None:
+    with pytest.raises(ParseError, match="reports 98 restaurants but lists none"):
+        parse_restaurant_list(list_page("98"))
+
+
+def test_item_without_link_is_a_parse_error() -> None:
+    broken = '<div class="list-rst" data-rst-id="13000001"><span>店</span></div>'
+
+    with pytest.raises(ParseError, match="no name or link"):
+        parse_restaurant_list(list_page("1", broken))
+
+
+def test_sparse_item() -> None:
+    sparse = item(
+        '<span class="list-rst__rating-val">-</span>'
+        '<em class="list-rst__rvw-count-num">1,234</em>'
+        '<div class="list-rst__area-genre">うどん、そば</div>'
+        '<span class="list-rst__rank-no">x</span>'
+        '<span class="list-rst__holiday-text"> - </span>'
+    )
+    (restaurant,) = parse_restaurant_list(list_page("1,234", sparse)).restaurants
+
+    assert restaurant.rating is None
+    assert restaurant.review_count == 1234
+    assert restaurant.save_count is None
+    assert (restaurant.location, restaurant.genres) == (None, ("うどん", "そば"))
+    assert restaurant.rank is None
+    assert restaurant.closed_days is None
+    assert restaurant.awards == ()
+
+
+def test_total_with_thousands_separator() -> None:
+    assert parse_restaurant_list(list_page("139,753", item(""))).total == 139753

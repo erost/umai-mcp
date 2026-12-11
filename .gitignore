@@ -227,3 +227,6 @@ __marimo__/
 
 # Opt-in live test output (tests/live/test_access.py)
 live-report.json
+
+# Real tabelog.com pages captured for fixtures: never committed (scripts/capture_fixture.py)
+tests/fixtures/raw/

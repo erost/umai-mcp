@@ -43,21 +43,24 @@ src/tabelog_mcp/
   tools/        MCP tool adapters (thin)
   tabelog/
     client.py   the only module that does network I/O (TabelogClient)
-    errors.py   typed fetch errors (TabelogError and subclasses)
-    models.py   pydantic domain models
+    errors.py   typed errors (TabelogError and subclasses): fetch, query, parse
+    models.py   pydantic domain models (Page, SearchQuery, SearchResults, ...)
+    search.py   restaurant search: query -> list path -> results (no I/O of its own)
     text.py     text normalisation
     parsers/    pure functions: HTML -> models, no I/O
+      restaurant_list.py   list page (`…/rstLst/…`) -> SearchResults
 tests/
   unit/         fast, offline (the default run)
-  fixtures/html saved Tabelog pages
+  fixtures/html synthetic pages (real structure, generated values)
+  fixtures/raw  real captures, gitignored: never committed
   live/         marked `live`, hits tabelog.com, opt-in (`-m live`)
-scripts/        dev/CI helpers (e.g. the image smoke test)
+scripts/        dev/CI helpers: image smoke test, capture_fixture.py + synthesize_fixture.py (fixtures)
 compose.yaml    server + FlareSolverr for networked use
 ```
 
-- Tools fetch pages only through `TabelogClient.fetch_page` (reached via the server lifespan context). It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere.
+- Tools fetch pages only through `TabelogClient.fetch_page` (reached via the server lifespan context). It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere. Search paths are built only by `tabelog/search.py` from a validated `SearchQuery`.
 - Dependencies point one way: `tools → tabelog`. Nothing in `tabelog/` imports from `tools/` or `server.py`.
-- Every parser ships with an HTML fixture in `tests/fixtures/html/` and a syrupy snapshot test.
+- Every parser ships with an HTML fixture in `tests/fixtures/html/` and a syrupy snapshot test. Fixtures are synthetic: capture with `scripts/capture_fixture.py`, which keeps the real page in the gitignored `tests/fixtures/raw/` and writes a fixture with only what the parser reads and generated names, ids and numbers (`scripts/synthesize_fixture.py`). Never commit a real tabelog.com page, and never save fixtures from a browser. A new parser exports its selectors as `SELECTORS` and gets a synthesis step in `synthesize_fixture.py`.
 - Never write to stdout: with the stdio transport it carries the JSON-RPC stream.
 
 ## Commands

@@ -39,6 +39,6 @@ None. Searches fetch through the existing `tabelog-access` behaviour unchanged.
 - **Tests:**
   - list-page fixtures (ranking, standard order, a small result set, no matches with suggested restaurants, and not found) in `tests/fixtures/html/`, with syrupy snapshots;
   - unit tests for path building and validation, using `httpx2.MockTransport` through the real client;
-  - `tests/live/test_search.py`.
+  - `tests/live/test_search_live.py`.
 - **Cost:** every list page tested so far is challenged, so in `solve` mode one search takes about 20 s, almost all of it in FlareSolverr. Without a solver, search fails with `ChallengeBlockedError`.
 - **Risk:** tabelog.com may change its list markup or URL scheme. The parse error and the live test make that visible instead of returning silently empty results.
