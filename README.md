@@ -104,6 +104,17 @@ mise run docker:build && mise run docker:smoke
 mise run test -m live    # opt-in: real requests to tabelog.com (see tests/live/)
 ```
 
+Parser fixtures in `tests/fixtures/html/` are real pages, saved through the
+server's own client with scripts, styles and the solver's consent dialog
+stripped. List pages are challenged, so recapturing one needs FlareSolverr
+(the stdio setup above), e.g. after tabelog.com changes its markup:
+
+```sh
+TABELOG_MCP_FLARESOLVERR_MODE=solve TABELOG_MCP_FLARESOLVERR_URL=http://127.0.0.1:8191 \
+  uv run python scripts/capture_fixture.py '/tokyo/A1302/rstLst/udon/' restaurant_list_standard
+mise run test --snapshot-update   # then review the snapshot diff
+```
+
 See [AGENTS.md](AGENTS.md) for the stack, conventions and all tasks.
 
 ## Releasing

@@ -128,7 +128,7 @@ The path form is shorter than the form's `GET /rstLst/?pal=…&LstPrf=…` varia
 - `area[1:3]` equals the prefecture's code;
 - `sub_area[1:3]` equals `area[1:3]`.
 
-It deliberately doesn't require `sub_area` to start with `area`, because Osaka and Sapporo file sub-areas under a city area with a different code. Invalid input raises a new `InvalidQueryError` (see D5). The pydantic `ValidationError` is wrapped, so callers see one error family. A search with an invalid query never reaches `fetch_page`.
+It deliberately doesn't require `sub_area` to start with `area`, because Osaka and Sapporo file sub-areas under a city area with a different code. Invalid input raises a new `InvalidQueryError` (see D5): `parse_query(fields)` in `search.py` validates raw fields (such as tool arguments) and wraps the pydantic `ValidationError`, so callers see one error family. A search with an invalid query never reaches `fetch_page`.
 
 Whether an area or a pair really exists is not checked locally: tabelog.com answers with a not-found page (D4), and the planned location cache will make that check offline later. The enums and patterns allow nothing that could form another path segment (no `/`, `.`, `?`), so a query can't turn into a different kind of page. `fetch_page`'s own path validation still applies on top.
 
@@ -180,9 +180,9 @@ Fixtures are saved through `fetch_page` (solver HTML) into `tests/fixtures/html/
 - `restaurant_list_no_match.html` (tapioca, total 0 with suggestions);
 - `restaurant_list_not_found.html` (`A1399`).
 
-Pages are about 400–600 KB. Scripts, styles and inline SVG are stripped before saving, to keep the repo small. The parser doesn't read them, and the snapshot tests show that stripping changes nothing. A small `scripts/capture_fixture.py`, which reuses `TabelogClient`, documents how to recapture them.
+Pages are about 400–750 KB as served. Scripts, styles, inline SVG, iframes, `noscript` and the GDPR consent dialog that FlareSolverr's browser receives from an EU IP (about 340 KB on its own) are stripped before saving, leaving 280–395 KB of tabelog's own markup per list page. None of it is read by the parser. A small `scripts/capture_fixture.py`, which reuses `TabelogClient`, documents how to recapture them.
 
-`tests/live/test_search.py` (`-m live`) runs the issue's example and a standard-order search. It asserts a positive total, at least one restaurant with id, name and URL, and ranking order (rank 1 first).
+`tests/live/test_search_live.py` (`-m live`) runs the issue's example and a standard-order search. It asserts a positive total, at least one restaurant with id, name and URL, and ranking order (rank 1 first).
 
 ## Risks / Trade-offs
 

@@ -1,12 +1,13 @@
-"""Errors raised when a Tabelog page cannot be fetched.
+"""Errors for anything that stops a Tabelog lookup.
 
-Every failure of `TabelogClient.fetch_page` is one of these, so tool adapters
-can turn them into clear messages for the user.
+Every failure of `TabelogClient.fetch_page`, of building a search and of
+reading a fetched page is one of these, so tool adapters can turn them into
+clear messages for the user with a single `except TabelogError`.
 """
 
 
 class TabelogError(Exception):
-    """A Tabelog page could not be fetched."""
+    """A Tabelog lookup failed. `path` names the page, or describes the query."""
 
     def __init__(self, path: str, message: str) -> None:
         """Remember the requested path and build the message."""
@@ -37,3 +38,11 @@ class UpstreamError(TabelogError):
 
 class NetworkError(TabelogError):
     """tabelog.com could not be reached (connection failure or timeout)."""
+
+
+class InvalidQueryError(TabelogError):
+    """A search query is invalid, so no page was requested. `path` describes the query."""
+
+
+class ParseError(TabelogError):
+    """A fetched tabelog.com page did not have the expected structure."""
