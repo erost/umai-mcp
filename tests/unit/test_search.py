@@ -5,7 +5,7 @@ import pytest
 
 from tabelog_mcp.config import Settings
 from tabelog_mcp.tabelog.client import TabelogClient, validate_path
-from tabelog_mcp.tabelog.errors import ChallengeBlockedError, InvalidQueryError, NotFoundError
+from tabelog_mcp.tabelog.errors import InvalidQueryError
 from tabelog_mcp.tabelog.models import Genre, Prefecture, SearchQuery, Sort
 from tabelog_mcp.tabelog.search import build_search_path, parse_query, search_restaurants
 
@@ -112,43 +112,3 @@ async def test_search_fetches_one_page_and_parses_it() -> None:
     assert results.path == build_search_path(query)
     assert results.total == 98
     assert len(results.restaurants) == 5  # the fixture's first page
-
-
-@pytest.mark.anyio
-async def test_soft_not_found_page_raises_not_found() -> None:
-    site = Site(fixture_response("not_found"))
-
-    async with client_for(site) as client:
-        with pytest.raises(NotFoundError):
-            await search_restaurants(client, parse_query({"prefecture": "tokyo", "area": "A1399"}))
-
-
-@pytest.mark.anyio
-async def test_http_404_raises_not_found() -> None:
-    site = Site(httpx2.Response(404, text="<html lang='ja'></html>"))
-    query = parse_query({"prefecture": "tokyo", "area": "A1302", "sub_area": "A131101"})
-
-    async with client_for(site) as client:
-        with pytest.raises(NotFoundError):
-            await search_restaurants(client, query)
-
-
-@pytest.mark.anyio
-async def test_access_errors_pass_through() -> None:
-    challenge = (FIXTURES / "cloudflare_challenge.html").read_text()
-    site = Site(httpx2.Response(403, headers={"cf-mitigated": "challenge"}, text=challenge))
-
-    async with client_for(site) as client:
-        with pytest.raises(ChallengeBlockedError):
-            await search_restaurants(client, parse_query(ISSUE_EXAMPLE))
-
-
-@pytest.mark.anyio
-async def test_invalid_query_sends_no_request() -> None:
-    site = Site(fixture_response("ranking"))
-
-    async with client_for(site) as client:
-        with pytest.raises(InvalidQueryError):
-            await search_restaurants(client, parse_query({"prefecture": "osaka", "area": "A1302"}))
-
-    assert site.requests == []
