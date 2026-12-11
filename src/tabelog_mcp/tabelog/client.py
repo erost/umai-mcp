@@ -45,7 +45,7 @@ ROBOTS_DISALLOW = (
     "/btb/*",
     "/*_disallow_bot*",
 )
-"""robots.txt `Disallow` rules for `User-agent: *` (checked 2026-12-04), as prefix globs."""
+"""robots.txt `Disallow` rules for `User-agent: *` (checked 2026-12-11), as prefix globs."""
 
 CHALLENGE_MARKERS = ("<title>Just a moment...</title>", "/cdn-cgi/challenge-platform/")
 """Body markers of Cloudflare's challenge page."""
