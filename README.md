@@ -4,6 +4,38 @@ An [MCP](https://modelcontextprotocol.io) server to search restaurants on [tabel
 
 > Early stage: the server runs but exposes no tools yet.
 
+## Scope and fair use
+
+tabelog-mcp is a personal, non-commercial project: one person looking up restaurants for
+themselves through their own MCP client.
+
+- **Personal use only.** It is not meant to redistribute, republish or resell tabelog.com's data
+  (restaurant information, ratings, reviews, photos), or to build datasets from it. tabelog.com's
+  [terms of use](https://tabelog.com/help/rules/) prohibit that. Do not run it as a shared or
+  commercial service.
+- **On demand only.** Pages are fetched only when a tool call needs them; there is no crawling and
+  no background fetching. Fetched pages are cached in memory (`TABELOG_MCP_CACHE_TTL`, 10 minutes by
+  default) and are gone when the server stops.
+- **robots.txt.** The server never fetches paths that tabelog.com's
+  [robots.txt](https://tabelog.com/robots.txt) disallows for all user agents. The rules are built
+  in (last checked 2026-12-11) and updated when the site changes them.
+- **Fair pacing.** At most one request at a time, at least 3 seconds apart by default
+  (`TABELOG_MCP_REQUEST_INTERVAL`, never less than 1 second).
+- **Honest identification.** Direct requests identify the server as
+  `tabelog-mcp/<version> (+https://github.com/erost/tabelog-mcp)`, not as a browser. There is no
+  login: everything is anonymous.
+- Always the Japanese site (it has more data than the translated editions), with `Accept-Language: ja`.
+
+### For tabelog.com and Kakaku.com
+
+If you represent tabelog.com or Kakaku.com and have concerns about this project, please
+[open an issue](https://github.com/erost/tabelog-mcp/issues) or contact the maintainer through
+[GitHub](https://github.com/erost). Concerns will be addressed promptly.
+
+食べログ（株式会社カカクコム）の関係者の方で、本プロジェクトについてご懸念がございましたら、
+[Issue](https://github.com/erost/tabelog-mcp/issues) または [GitHub](https://github.com/erost)
+経由でメンテナーまでご連絡ください。速やかに対応いたします。
+
 ## Run with Docker
 
 Released images are published to GHCR from version tags (`X.Y.Z` and `X.Y`; there is no `latest`).
@@ -65,14 +97,6 @@ at all, so Cloudflare issues no `cf_clearance` cookie, and every replayed reques
 page is challenged again. `reuse` then costs one extra request per page and gains nothing. It
 stays available in case Cloudflare's setup for the site changes. A solved page takes about
 7–20 seconds; pages that are not challenged (for example `/tokyo/` and photo lists) stay fast.
-
-### How the server uses tabelog.com
-
-- Always the Japanese site (it has more data than the translated editions), with `Accept-Language: ja`.
-- Identifies itself as `tabelog-mcp/<version>` (except replayed requests in `reuse` mode).
-- At most one request at a time, at least `TABELOG_MCP_REQUEST_INTERVAL` seconds apart; pages are
-  cached in memory for `TABELOG_MCP_CACHE_TTL` seconds.
-- Never fetches paths that tabelog.com's robots.txt disallows. No login: everything is anonymous.
 
 ### Configuration
 
