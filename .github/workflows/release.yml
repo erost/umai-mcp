@@ -49,14 +49,14 @@ jobs:
       - run: mise run docker:build && mise run docker:smoke
         env:
           PLATFORM: linux/amd64
-          IMAGE: tabelog-mcp:candidate-amd64
+          IMAGE: umai-mcp:candidate-amd64
       - run: mise run docker:build && mise run docker:smoke
         env:
           PLATFORM: linux/arm64
-          IMAGE: tabelog-mcp:candidate-arm64
+          IMAGE: umai-mcp:candidate-arm64
       # Reuses the layers built and smoke-tested above (same builder, same job).
       - run: mise run docker:publish
         env:
           PUSH: "true"
       # Check the image as published (tag vX.Y.Z -> image X.Y.Z).
-      - run: IMAGE="ghcr.io/erost/tabelog-mcp:${GITHUB_REF_NAME#v}" mise run docker:smoke
+      - run: IMAGE="ghcr.io/erost/umai-mcp:${GITHUB_REF_NAME#v}" mise run docker:smoke

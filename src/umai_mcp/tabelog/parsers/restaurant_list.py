@@ -7,9 +7,9 @@ import re
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from tabelog_mcp.tabelog.errors import NotFoundError, ParseError
-from tabelog_mcp.tabelog.models import Page, RestaurantSummary, SearchResults
-from tabelog_mcp.tabelog.text import normalize_text
+from umai_mcp.tabelog.errors import NotFoundError, ParseError
+from umai_mcp.tabelog.models import Page, RestaurantSummary, SearchResults
+from umai_mcp.tabelog.text import normalize_text
 
 # Selectors, kept together so a site redesign is a one-place fix.
 PAGE_COUNT = ".c-page-count"

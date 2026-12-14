@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from tabelog_mcp.tabelog.models import Prefecture, SearchQuery
+from umai_mcp.tabelog.models import Prefecture, SearchQuery
 
 
 def test_prefecture_codes_are_01_to_47_each_used_once() -> None:

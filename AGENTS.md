@@ -12,8 +12,8 @@ behind them are in
 | MCP | `mcp` 2.x, `mcp.server.MCPServer` | Transports: `stdio` and `streamable-http`. |
 | HTTP client | `httpx2` | Only in `tabelog/client.py`. Tests use `httpx2.MockTransport`. |
 | HTML parsing | `selectolax.lexbor.LexborHTMLParser` | Normalise text with `tabelog.text.normalize_text` (NFKC). |
-| Models / config | `pydantic` v2, `pydantic-settings` | Settings come from `TABELOG_MCP_*` env vars. |
-| Logging | `structlog` via `tabelog_mcp.log` | stderr only. |
+| Models / config | `pydantic` v2, `pydantic-settings` | Settings come from `UMAI_MCP_*` env vars. |
+| Logging | `structlog` via `umai_mcp.log` | stderr only. |
 | Packaging | uv (`uv.lock`), `uv_build` backend | |
 | Lint / format | ruff (`select = ["ALL"]`) | |
 | Types | pyright, strict | |
@@ -35,7 +35,7 @@ Lifting a ban requires a design decision in an OpenSpec change.
 ## Layout and layering
 
 ```
-src/tabelog_mcp/
+src/umai_mcp/
   __main__.py   entry point (transport from settings)
   config.py     Settings
   log.py        logging setup
@@ -77,7 +77,7 @@ Everything goes through mise tasks; CI runs the same ones.
 | `mise run test` | pytest with coverage gate (extra args go to pytest) |
 | `mise run check` | lint + typecheck + test |
 | `mise run run` | Run the server locally (stdio by default) |
-| `mise run docker:build` | Build the image `tabelog-mcp:dev` (`PLATFORM=` for another platform) |
+| `mise run docker:build` | Build the image `umai-mcp:dev` (`PLATFORM=` for another platform) |
 | `mise run docker:smoke` | Smoke-test an image over both transports (`IMAGE=...`) |
 | `mise run compose:config` | Validate `compose.yaml` |
 | `mise run release:verify` | Check a release tag (`TAG=vX.Y.Z`; add `COMMIT=<rev>` before tagging) |
@@ -95,7 +95,7 @@ Everything goes through mise tasks; CI runs the same ones.
 
 - `ci.yml` runs on pull requests and `main`: `check`, `docker:build`, `docker:smoke`. It never publishes.
 - `release.yml` runs only on `vX.Y.Z` tags: `release:verify`, `check`, build and smoke-test each platform, then publishes
-  `ghcr.io/erost/tabelog-mcp:X.Y.Z` and `:X.Y` (amd64 + arm64, provenance + SBOM). There is no `latest` tag.
+  `ghcr.io/erost/umai-mcp:X.Y.Z` and `:X.Y` (amd64 + arm64, provenance + SBOM). There is no `latest` tag.
 - Releasing: bump `version` in `pyproject.toml` in a PR, merge, then tag the merge commit `vX.Y.Z` and push the tag.
 - Workflows only set up the environment; project logic belongs in mise tasks.
 - `main` is protected and requires CI; only maintainers may push `v*` tags.

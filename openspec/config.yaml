@@ -1,11 +1,11 @@
 schema: spec-driven
 
 context: |
-  tabelog-mcp is an MCP server that scrapes tabelog.com (no official API; HTML is the only interface, often Japanese). It runs in Docker.
-  Stack (see AGENTS.md, authoritative): Python 3.15.2; MCP SDK `mcp` 2.x with `MCPServer` (stdio + streamable-http only); `httpx2` for HTTP; `selectolax` Lexbor for HTML; pydantic v2 + pydantic-settings (TABELOG_MCP_* env); structlog to stderr; uv + uv_build.
-  Layout: `src/tabelog_mcp/` with `tools/` (thin MCP adapters) depending on `tabelog/` (`client.py` is the only network I/O, `parsers/` are pure HTML->model functions, `models.py`, `text.py` NFKC). Never the reverse.
+  umai-mcp is an MCP server that scrapes tabelog.com (no official API; HTML is the only interface, often Japanese). It runs in Docker.
+  Stack (see AGENTS.md, authoritative): Python 3.15.2; MCP SDK `mcp` 2.x with `MCPServer` (stdio + streamable-http only); `httpx2` for HTTP; `selectolax` Lexbor for HTML; pydantic v2 + pydantic-settings (UMAI_MCP_* env); structlog to stderr; uv + uv_build.
+  Layout: `src/umai_mcp/` with `tools/` (thin MCP adapters) depending on `tabelog/` (`client.py` is the only network I/O, `parsers/` are pure HTML->model functions, `models.py`, `text.py` NFKC). Never the reverse.
   Quality gates: ruff ALL with banned APIs, pyright strict, pytest with 90% coverage, every parser has an HTML fixture + syrupy snapshot; `mise run check` must pass.
-  Toolchain via mise with exact pins (never `latest`); libraries via uv. All CI/CD work is mise tasks called from thin GitHub Actions workflows; PRs check + build + smoke-test, only vX.Y.Z tags publish to ghcr.io/erost/tabelog-mcp.
+  Toolchain via mise with exact pins (never `latest`); libraries via uv. All CI/CD work is mise tasks called from thin GitHub Actions workflows; PRs check + build + smoke-test, only vX.Y.Z tags publish to ghcr.io/erost/umai-mcp.
   New dependencies need Python 3.15 wheels and a design justification. Plan tasks that verify with mise tasks.
 
 # Project context (optional)

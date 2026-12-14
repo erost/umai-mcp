@@ -1,12 +1,12 @@
-"""Entry point: `tabelog-mcp` or `python -m tabelog_mcp`."""
+"""Entry point: `umai-mcp` or `python -m umai_mcp`."""
 
-from tabelog_mcp.config import Settings
-from tabelog_mcp.log import configure_logging
-from tabelog_mcp.server import create_server, transport_security
+from umai_mcp.config import Settings
+from umai_mcp.log import configure_logging
+from umai_mcp.server import create_server, transport_security
 
 
 def main() -> None:
-    """Run the server with the transport chosen by `TABELOG_MCP_TRANSPORT`."""
+    """Run the server with the transport chosen by `UMAI_MCP_TRANSPORT`."""
     settings = Settings()
     configure_logging(settings.log_level, settings.log_format)
     server = create_server(settings)

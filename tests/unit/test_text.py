@@ -1,6 +1,6 @@
 import pytest
 
-from tabelog_mcp.tabelog.text import normalize_text
+from umai_mcp.tabelog.text import normalize_text
 
 
 @pytest.mark.parametrize(

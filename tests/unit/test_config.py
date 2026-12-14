@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from tabelog_mcp.config import LOCAL_HOSTS, LOCAL_ORIGINS, Settings
+from umai_mcp.config import LOCAL_HOSTS, LOCAL_ORIGINS, Settings
 
 
 def test_defaults() -> None:
@@ -21,11 +21,11 @@ def test_defaults() -> None:
 
 
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TABELOG_MCP_TRANSPORT", "streamable-http")
-    monkeypatch.setenv("TABELOG_MCP_HOST", "192.0.2.10")
-    monkeypatch.setenv("TABELOG_MCP_PORT", "9000")
-    monkeypatch.setenv("TABELOG_MCP_ALLOWED_HOSTS", '["mcp.example.com"]')
-    monkeypatch.setenv("TABELOG_MCP_LOG_FORMAT", "json")
+    monkeypatch.setenv("UMAI_MCP_TRANSPORT", "streamable-http")
+    monkeypatch.setenv("UMAI_MCP_HOST", "192.0.2.10")
+    monkeypatch.setenv("UMAI_MCP_PORT", "9000")
+    monkeypatch.setenv("UMAI_MCP_ALLOWED_HOSTS", '["mcp.example.com"]')
+    monkeypatch.setenv("UMAI_MCP_LOG_FORMAT", "json")
 
     settings = Settings()
 
@@ -36,16 +36,22 @@ def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.log_format == "json"
 
 
+def test_old_prefix_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TABELOG_MCP_TRANSPORT", "streamable-http")
+
+    assert Settings().transport == "stdio"
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("TABELOG_MCP_TRANSPORT", "sse"),
-        ("TABELOG_MCP_PORT", "0"),
-        ("TABELOG_MCP_LOG_LEVEL", "TRACE"),
-        ("TABELOG_MCP_REQUEST_INTERVAL", "0.5"),
-        ("TABELOG_MCP_CACHE_TTL", "-1"),
-        ("TABELOG_MCP_FLARESOLVERR_TIMEOUT", "0"),
-        ("TABELOG_MCP_FLARESOLVERR_MODE", "always"),
+        ("UMAI_MCP_TRANSPORT", "sse"),
+        ("UMAI_MCP_PORT", "0"),
+        ("UMAI_MCP_LOG_LEVEL", "TRACE"),
+        ("UMAI_MCP_REQUEST_INTERVAL", "0.5"),
+        ("UMAI_MCP_CACHE_TTL", "-1"),
+        ("UMAI_MCP_FLARESOLVERR_TIMEOUT", "0"),
+        ("UMAI_MCP_FLARESOLVERR_MODE", "always"),
     ],
 )
 def test_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -56,8 +62,8 @@ def test_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch, name: str, valu
 
 @pytest.mark.parametrize("mode", ["solve", "reuse"])
 def test_solver_settings_from_env(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    monkeypatch.setenv("TABELOG_MCP_FLARESOLVERR_MODE", mode)
-    monkeypatch.setenv("TABELOG_MCP_FLARESOLVERR_URL", "http://flaresolverr:8191")
+    monkeypatch.setenv("UMAI_MCP_FLARESOLVERR_MODE", mode)
+    monkeypatch.setenv("UMAI_MCP_FLARESOLVERR_URL", "http://flaresolverr:8191")
 
     settings = Settings()
 

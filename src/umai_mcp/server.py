@@ -6,11 +6,11 @@ from contextlib import asynccontextmanager
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from tabelog_mcp import __version__
-from tabelog_mcp.config import Settings
-from tabelog_mcp.tabelog.client import TabelogClient
+from umai_mcp import __version__
+from umai_mcp.config import Settings
+from umai_mcp.tabelog.client import TabelogClient
 
-SERVER_NAME = "tabelog-mcp"
+SERVER_NAME = "umai-mcp"
 
 
 def create_server(

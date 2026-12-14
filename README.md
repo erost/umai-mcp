@@ -1,12 +1,16 @@
-# tabelog-mcp
+# umai-mcp
 
-An [MCP](https://modelcontextprotocol.io) server to search restaurants on [tabelog.com](https://tabelog.com).
+An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurants on [tabelog.com](https://tabelog.com).
+
+> [!NOTE]
+> Not affiliated with, endorsed by or sponsored by Kakaku.com, Inc. or Tabelog.
+> 食べログ and Tabelog are trademarks of Kakaku.com, Inc.
 
 > Early stage: the server runs but exposes no tools yet.
 
 ## Scope and fair use
 
-tabelog-mcp is a personal, non-commercial project: one person looking up restaurants for
+umai-mcp is a personal, non-commercial project: one person looking up restaurants for
 themselves through their own MCP client.
 
 - **Personal use only.** It is not meant to redistribute, republish or resell tabelog.com's data
@@ -14,26 +18,26 @@ themselves through their own MCP client.
   [terms of use](https://tabelog.com/help/rules/) prohibit that. Do not run it as a shared or
   commercial service.
 - **On demand only.** Pages are fetched only when a tool call needs them; there is no crawling and
-  no background fetching. Fetched pages are cached in memory (`TABELOG_MCP_CACHE_TTL`, 10 minutes by
+  no background fetching. Fetched pages are cached in memory (`UMAI_MCP_CACHE_TTL`, 10 minutes by
   default) and are gone when the server stops.
 - **robots.txt.** The server never fetches paths that tabelog.com's
   [robots.txt](https://tabelog.com/robots.txt) disallows for all user agents. The rules are built
   in (last checked 2026-12-11) and updated when the site changes them.
 - **Fair pacing.** At most one request at a time, at least 3 seconds apart by default
-  (`TABELOG_MCP_REQUEST_INTERVAL`, never less than 1 second).
+  (`UMAI_MCP_REQUEST_INTERVAL`, never less than 1 second).
 - **Honest identification.** Direct requests identify the server as
-  `tabelog-mcp/<version> (+https://github.com/erost/tabelog-mcp)`, not as a browser. There is no
+  `umai-mcp/<version> (+https://github.com/erost/umai-mcp)`, not as a browser. There is no
   login: everything is anonymous.
 - Always the Japanese site (it has more data than the translated editions), with `Accept-Language: ja`.
 
 ### For tabelog.com and Kakaku.com
 
 If you represent tabelog.com or Kakaku.com and have concerns about this project, please
-[open an issue](https://github.com/erost/tabelog-mcp/issues) or contact the maintainer through
+[open an issue](https://github.com/erost/umai-mcp/issues) or contact the maintainer through
 [GitHub](https://github.com/erost). Concerns will be addressed promptly.
 
 食べログ（株式会社カカクコム）の関係者の方で、本プロジェクトについてご懸念がございましたら、
-[Issue](https://github.com/erost/tabelog-mcp/issues) または [GitHub](https://github.com/erost)
+[Issue](https://github.com/erost/umai-mcp/issues) または [GitHub](https://github.com/erost)
 経由でメンテナーまでご連絡ください。速やかに対応いたします。
 
 ## Run with Docker
@@ -43,7 +47,7 @@ Released images are published to GHCR from version tags (`X.Y.Z` and `X.Y`; ther
 Streamable HTTP (the image default) on `http://localhost:8000/mcp`:
 
 ```sh
-docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/erost/tabelog-mcp:0.1.0
+docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/erost/umai-mcp:0.1.0
 ```
 
 stdio, for MCP clients that launch the server themselves:
@@ -51,9 +55,9 @@ stdio, for MCP clients that launch the server themselves:
 ```json
 {
   "mcpServers": {
-    "tabelog": {
+    "umai": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "-e", "TABELOG_MCP_TRANSPORT=stdio", "ghcr.io/erost/tabelog-mcp:0.1.0"]
+      "args": ["run", "-i", "--rm", "-e", "UMAI_MCP_TRANSPORT=stdio", "ghcr.io/erost/umai-mcp:0.1.0"]
     }
   }
 }
@@ -65,7 +69,7 @@ stdio, for MCP clients that launch the server themselves:
 
 ```sh
 docker compose up -d
-IMAGE=tabelog-mcp:dev docker compose up -d        # with a local `mise run docker:build`
+IMAGE=umai-mcp:dev docker compose up -d   # with a local `mise run docker:build`
 ```
 
 ### Cloudflare challenges
@@ -78,19 +82,19 @@ error.
 
 | Variable | Default | |
 |---|---|---|
-| `TABELOG_MCP_TRANSPORT` | `stdio` (`streamable-http` in the image) | `stdio` or `streamable-http` |
-| `TABELOG_MCP_HOST` / `TABELOG_MCP_PORT` | `127.0.0.1` / `8000` (`0.0.0.0` in the image) | HTTP bind address |
-| `TABELOG_MCP_ALLOWED_HOSTS` | `["localhost:*","127.0.0.1:*","[::1]:*"]` | JSON list of accepted `Host` headers |
-| `TABELOG_MCP_ALLOWED_ORIGINS` | `["http://localhost:*",...]` | JSON list of accepted `Origin` headers |
-| `TABELOG_MCP_LOG_LEVEL` | `INFO` | |
-| `TABELOG_MCP_LOG_FORMAT` | `auto` | `auto`, `json` or `console` (logs go to stderr) |
-| `TABELOG_MCP_FLARESOLVERR_MODE` | `off` | On a challenge: `off` fails the fetch; `solve` retries it through a FlareSolverr-compatible solver; `reuse` also replays the solver's cookies on later requests (currently no benefit on tabelog.com: prefer `solve`) |
-| `TABELOG_MCP_FLARESOLVERR_URL` | unset | Solver endpoint; required unless the mode is `off`, rejected when it is |
-| `TABELOG_MCP_FLARESOLVERR_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
-| `TABELOG_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
-| `TABELOG_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
+| `UMAI_MCP_TRANSPORT` | `stdio` (`streamable-http` in the image) | `stdio` or `streamable-http` |
+| `UMAI_MCP_HOST` / `UMAI_MCP_PORT` | `127.0.0.1` / `8000` (`0.0.0.0` in the image) | HTTP bind address |
+| `UMAI_MCP_ALLOWED_HOSTS` | `["localhost:*","127.0.0.1:*","[::1]:*"]` | JSON list of accepted `Host` headers |
+| `UMAI_MCP_ALLOWED_ORIGINS` | `["http://localhost:*",...]` | JSON list of accepted `Origin` headers |
+| `UMAI_MCP_LOG_LEVEL` | `INFO` | |
+| `UMAI_MCP_LOG_FORMAT` | `auto` | `auto`, `json` or `console` (logs go to stderr) |
+| `UMAI_MCP_FLARESOLVERR_MODE` | `off` | On a challenge: `off` fails the fetch; `solve` retries it through a FlareSolverr-compatible solver; `reuse` also replays the solver's cookies on later requests (currently no benefit on tabelog.com: prefer `solve`) |
+| `UMAI_MCP_FLARESOLVERR_URL` | unset | Solver endpoint; required unless the mode is `off`, rejected when it is |
+| `UMAI_MCP_FLARESOLVERR_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
+| `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
+| `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
 
-When exposing the HTTP transport under another hostname, add it to `TABELOG_MCP_ALLOWED_HOSTS`.
+When exposing the HTTP transport under another hostname, add it to `UMAI_MCP_ALLOWED_HOSTS`.
 
 A solver gets past tabelog.com's bot protection. It is off by default; whether to enable it is
 your decision, and the [scope](#scope-and-fair-use) above applies either way: the server keeps
@@ -115,7 +119,7 @@ it; list pages are challenged, so capturing needs a solver configured, e.g.
 after tabelog.com changes its markup:
 
 ```sh
-TABELOG_MCP_FLARESOLVERR_MODE=solve TABELOG_MCP_FLARESOLVERR_URL=http://127.0.0.1:8191 \
+UMAI_MCP_FLARESOLVERR_MODE=solve UMAI_MCP_FLARESOLVERR_URL=http://127.0.0.1:8191 \
   uv run python scripts/capture_fixture.py '/tokyo/A1302/rstLst/udon/' restaurant_list_standard --items 5
 uv run python scripts/synthesize_fixture.py restaurant_list_standard --items 5   # again, offline
 mise run test --snapshot-update   # then review the snapshot diff

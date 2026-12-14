@@ -37,11 +37,11 @@ description = "Run every quality gate: lint, typecheck, test"
 depends = ["lint", "typecheck", "test"]
 
 [tasks.run]
-description = "Run the MCP server locally (configure with TABELOG_MCP_* env vars)"
-run = "uv run --locked tabelog-mcp"
+description = "Run the MCP server locally (configure with UMAI_MCP_* env vars)"
+run = "uv run --locked umai-mcp"
 
 [tasks."docker:build"]
-description = "Build the image for one platform (IMAGE, default tabelog-mcp:dev; PLATFORM, default native)"
+description = "Build the image for one platform (IMAGE, default umai-mcp:dev; PLATFORM, default native)"
 run = '''
 set -eu
 cache=""
@@ -55,7 +55,7 @@ docker buildx build --load $cache $platform \
   --build-arg UV_VERSION="$(mise current uv)" \
   --build-arg VERSION="$(uv version --short)" \
   --build-arg REVISION="$(git rev-parse HEAD)" \
-  --tag "${IMAGE:-tabelog-mcp:dev}" .
+  --tag "${IMAGE:-umai-mcp:dev}" .
 '''
 
 [tasks."compose:config"]
@@ -63,7 +63,7 @@ description = "Validate compose.yaml (resolves variables, pulls nothing)"
 run = "docker compose config --quiet"
 
 [tasks."docker:smoke"]
-description = "Smoke-test an image over stdio and Streamable HTTP (IMAGE, default tabelog-mcp:dev; PLATFORM optional)"
+description = "Smoke-test an image over stdio and Streamable HTTP (IMAGE, default umai-mcp:dev; PLATFORM optional)"
 run = "uv run --locked python scripts/smoke.py"
 
 # --- Release (design D13): only version tags publish ---
@@ -98,7 +98,7 @@ description = "Build the multi-arch image with attestations; push to GHCR only w
 run = '''
 set -eu
 version="$(uv version --short)"
-repo="${IMAGE_REPO:-ghcr.io/erost/tabelog-mcp}"
+repo="${IMAGE_REPO:-ghcr.io/erost/umai-mcp}"
 output=""
 if [ "${PUSH:-false}" = "true" ]; then output="--push"; fi
 cache=""

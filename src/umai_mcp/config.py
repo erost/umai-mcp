@@ -1,4 +1,4 @@
-"""Runtime configuration, read from `TABELOG_MCP_*` environment variables."""
+"""Runtime configuration, read from `UMAI_MCP_*` environment variables."""
 
 from typing import Literal, Self
 
@@ -18,10 +18,10 @@ class Settings(BaseSettings):
     """Server settings.
 
     List values are read from the environment as JSON, for example
-    `TABELOG_MCP_ALLOWED_HOSTS='["mcp.example.com"]'`.
+    `UMAI_MCP_ALLOWED_HOSTS='["mcp.example.com"]'`.
     """
 
-    model_config = SettingsConfigDict(env_prefix="TABELOG_MCP_", frozen=True)
+    model_config = SettingsConfigDict(env_prefix="UMAI_MCP_", frozen=True)
 
     transport: Transport = "stdio"
     """`stdio` for local clients, `streamable-http` for networked use."""

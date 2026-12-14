@@ -3,11 +3,11 @@ from pathlib import Path
 import httpx2
 import pytest
 
-from tabelog_mcp.config import Settings
-from tabelog_mcp.tabelog.client import TabelogClient, validate_path
-from tabelog_mcp.tabelog.errors import InvalidQueryError
-from tabelog_mcp.tabelog.models import Genre, Prefecture, SearchQuery, Sort
-from tabelog_mcp.tabelog.search import build_search_path, parse_query, search_restaurants
+from umai_mcp.config import Settings
+from umai_mcp.tabelog.client import TabelogClient, validate_path
+from umai_mcp.tabelog.errors import InvalidQueryError
+from umai_mcp.tabelog.models import Genre, Prefecture, SearchQuery, Sort
+from umai_mcp.tabelog.search import build_search_path, parse_query, search_restaurants
 
 PATHS = [
     ({"prefecture": "tokyo"}, "/tokyo/rstLst/"),
