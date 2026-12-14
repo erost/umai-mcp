@@ -3,7 +3,7 @@ name = "umai-mcp"
 version = "0.1.0"
 description = "MCP server to search restaurants on tabelog.com"
 readme = "README.md"
-license = "Apache-2.0"
+license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.15"
 dependencies = [
