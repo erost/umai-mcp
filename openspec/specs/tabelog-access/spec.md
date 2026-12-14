@@ -85,12 +85,12 @@ The system SHALL support three solver modes: `off` (default), `solve` and `reuse
 #### Scenario: Solver off
 - **GIVEN** the solver mode is `off`
 - **WHEN** a direct fetch is challenged
-- **THEN** the fetch fails with a challenge-blocked error that says a solver can be configured
+- **THEN** the fetch fails with a challenge-blocked error that says a solver can be configured with `UMAI_MCP_SOLVER_MODE`, without naming a solver product
 
 #### Scenario: Solver fails
 - **GIVEN** the solver mode is `solve` or `reuse`
 - **WHEN** a direct fetch is challenged and the solver errors, times out, or returns another challenge
-- **THEN** the fetch fails with a challenge-blocked error
+- **THEN** the fetch fails with a challenge-blocked error that refers to the solver without naming a solver product
 
 #### Scenario: Unchallenged page skips the solver
 - **GIVEN** the solver mode is `solve` or `reuse`
@@ -100,6 +100,18 @@ The system SHALL support three solver modes: `off` (default), `solve` and `reuse
 #### Scenario: Inconsistent solver configuration
 - **WHEN** the server starts with mode `solve` or `reuse` and no solver URL, or with a solver URL and mode `off`
 - **THEN** startup fails with a configuration error
+
+### Requirement: Solver settings and messages name no product
+The system SHALL read the solver configuration from `UMAI_MCP_SOLVER_MODE`, `UMAI_MCP_SOLVER_URL` and `UMAI_MCP_SOLVER_TIMEOUT` (default 60 seconds). Error messages and logs SHALL refer to "the solver" and SHALL NOT name a specific solver product.
+
+#### Scenario: Solver settings by their generic names
+- **GIVEN** `UMAI_MCP_SOLVER_MODE=solve` and `UMAI_MCP_SOLVER_URL` set to a solver endpoint
+- **WHEN** a direct fetch is challenged
+- **THEN** the request is retried through that endpoint, with the solve time limit taken from `UMAI_MCP_SOLVER_TIMEOUT` (60 seconds by default)
+
+#### Scenario: Configuration error names the generic settings
+- **WHEN** the server starts with `UMAI_MCP_SOLVER_MODE=solve` and no `UMAI_MCP_SOLVER_URL`
+- **THEN** startup fails with a configuration error that names the solver URL setting and no solver product
 
 ### Requirement: Solver clearance can be reused
 In `reuse` mode the system SHALL keep the tabelog.com cookies and User-Agent returned by a successful solve in memory, and SHALL send them on later direct requests until the clearance expires or is challenged. A challenged request with clearance SHALL drop it and be solved once more. In `solve` mode clearance SHALL NOT be kept. Clearance SHALL NOT be persisted or logged.
