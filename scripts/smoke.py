@@ -1,7 +1,7 @@
-"""Smoke-test a tabelog-mcp image over both transports.
+"""Smoke-test a umai-mcp image over both transports.
 
 Run with `mise run docker:smoke`. `IMAGE` selects the image (default
-`tabelog-mcp:dev`) and `PLATFORM` optionally selects its platform (for
+`umai-mcp:dev`) and `PLATFORM` optionally selects its platform (for
 example `linux/arm64`, run under emulation). Uses the MCP SDK's own client,
 so the check follows whatever protocol revision the SDK negotiates.
 """
@@ -14,20 +14,20 @@ import time
 import anyio
 from mcp import Client, StdioServerParameters
 
-from tabelog_mcp.server import SERVER_NAME
+from umai_mcp.server import SERVER_NAME
 
-IMAGE = os.environ.get("IMAGE", "tabelog-mcp:dev")
+IMAGE = os.environ.get("IMAGE", "umai-mcp:dev")
 PLATFORM = os.environ.get("PLATFORM", "")
 HTTP_STARTUP_SECONDS = 30
 HTTP_ATTEMPT_SECONDS = 5
 STDIO_SECONDS = 60
 STOP_SECONDS = 5
 SIGKILL_EXIT = 137
-NAME_PREFIX = f"tabelog-mcp-smoke-{os.getpid()}"
+NAME_PREFIX = f"umai-mcp-smoke-{os.getpid()}"
 
 
 class SmokeError(Exception):
-    """The image did not behave like a healthy, tool-less tabelog-mcp server."""
+    """The image did not behave like a healthy, tool-less umai-mcp server."""
 
 
 async def check_server(target: str | StdioServerParameters, transport: str) -> None:
@@ -114,7 +114,7 @@ async def smoke_stdio() -> None:
             "--interactive",
             *run_args(name),
             "--env",
-            "TABELOG_MCP_TRANSPORT=stdio",
+            "UMAI_MCP_TRANSPORT=stdio",
             IMAGE,
         ],
     )
@@ -131,7 +131,7 @@ async def smoke_stdio() -> None:
 def smoke_shutdown(transport: str) -> None:
     """`docker stop` must end the server with SIGTERM, not time out into SIGKILL."""
     name = f"{NAME_PREFIX}-stop-{transport}"
-    env = f"TABELOG_MCP_TRANSPORT={transport}"
+    env = f"UMAI_MCP_TRANSPORT={transport}"
     docker("run", "--detach", "--interactive", *run_args(name), "--env", env, IMAGE)
     ok = False
     try:

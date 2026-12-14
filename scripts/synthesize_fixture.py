@@ -32,8 +32,8 @@ from pathlib import Path
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from tabelog_mcp.tabelog.parsers import restaurant_list
-from tabelog_mcp.tabelog.text import normalize_text
+from umai_mcp.tabelog.parsers import restaurant_list
+from umai_mcp.tabelog.text import normalize_text
 
 ROOT = Path(__file__).parents[1]
 RAW = ROOT / "tests" / "fixtures" / "raw"

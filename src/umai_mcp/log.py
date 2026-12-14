@@ -9,7 +9,7 @@ import sys
 
 import structlog
 
-from tabelog_mcp.config import LogFormat, LogLevel
+from umai_mcp.config import LogFormat, LogLevel
 
 
 def configure_logging(level: LogLevel = "INFO", log_format: LogFormat = "auto") -> None:

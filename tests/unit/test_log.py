@@ -4,7 +4,7 @@ import logging
 import pytest
 import structlog
 
-from tabelog_mcp.log import configure_logging
+from umai_mcp.log import configure_logging
 
 
 def test_structlog_writes_json_to_stderr_only(capsys: pytest.CaptureFixture[str]) -> None:

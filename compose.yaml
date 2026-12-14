@@ -1,14 +1,14 @@
-# tabelog-mcp over Streamable HTTP on http://127.0.0.1:8000/mcp.
+# umai-mcp over Streamable HTTP on http://127.0.0.1:8000/mcp.
 #
 #   docker compose up -d
-#   IMAGE=tabelog-mcp:dev docker compose up -d    # a local `mise run docker:build`
-name: tabelog-mcp
+#   IMAGE=umai-mcp:dev docker compose up -d   # a local `mise run docker:build`
+name: umai-mcp
 
 services:
-  tabelog-mcp:
-    image: ${IMAGE:-ghcr.io/erost/tabelog-mcp:0.1}
+  umai-mcp:
+    image: ${IMAGE:-ghcr.io/erost/umai-mcp:0.1}
     environment:
-      TABELOG_MCP_TRANSPORT: streamable-http
+      UMAI_MCP_TRANSPORT: streamable-http
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped

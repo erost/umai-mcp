@@ -37,9 +37,9 @@ FROM python:${PYTHON_VERSION}-slim AS runtime
 
 ARG VERSION=0.0.0-dev
 ARG REVISION=unknown
-LABEL org.opencontainers.image.title="tabelog-mcp" \
+LABEL org.opencontainers.image.title="umai-mcp" \
       org.opencontainers.image.description="MCP server to search restaurants on tabelog.com" \
-      org.opencontainers.image.source="https://github.com/erost/tabelog-mcp" \
+      org.opencontainers.image.source="https://github.com/erost/umai-mcp" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
@@ -57,10 +57,10 @@ COPY --from=builder --chown=app:app /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
-    TABELOG_MCP_TRANSPORT=streamable-http \
-    TABELOG_MCP_HOST=0.0.0.0 \
-    TABELOG_MCP_PORT=8000
+    UMAI_MCP_TRANSPORT=streamable-http \
+    UMAI_MCP_HOST=0.0.0.0 \
+    UMAI_MCP_PORT=8000
 
 USER app
 EXPOSE 8000
-ENTRYPOINT ["/usr/bin/tini", "--", "tabelog-mcp"]
+ENTRYPOINT ["/usr/bin/tini", "--", "umai-mcp"]

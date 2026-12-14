@@ -4,9 +4,9 @@ import pytest
 from selectolax.lexbor import LexborHTMLParser
 from syrupy.assertion import SnapshotAssertion
 
-from tabelog_mcp.tabelog.errors import NotFoundError, ParseError
-from tabelog_mcp.tabelog.models import Page
-from tabelog_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
+from umai_mcp.tabelog.errors import NotFoundError, ParseError
+from umai_mcp.tabelog.models import Page
+from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "html"
 PATH = "/tokyo/A1302/rstLst/udon/"

@@ -4,7 +4,7 @@
         [--name FORMAT]
 
 Fetches PATH (e.g. `/tokyo/A1302/rstLst/udon/`) through `TabelogClient`, with
-settings from the `TABELOG_MCP_*` environment (list pages are challenged, so a
+settings from the `UMAI_MCP_*` environment (list pages are challenged, so a
 solver must be configured). The real page is saved, with `<script>`, `<style>`,
 `<svg>`, `<iframe>`, `<noscript>`, the solver browser's consent dialog and CSRF
 tokens stripped, to `tests/fixtures/raw/NAME.html`. That folder is gitignored:
@@ -18,9 +18,9 @@ import anyio
 from selectolax.lexbor import LexborHTMLParser
 from synthesize_fixture import RAW, ROOT, add_options, options_from, write_fixture
 
-from tabelog_mcp.config import Settings
-from tabelog_mcp.log import configure_logging
-from tabelog_mcp.tabelog.client import TabelogClient
+from umai_mcp.config import Settings
+from umai_mcp.log import configure_logging
+from umai_mcp.tabelog.client import TabelogClient
 
 STRIPPED_TAGS = ["script", "style", "svg", "iframe", "noscript"]
 STRIPPED_SELECTORS = (".fc-consent-root",)

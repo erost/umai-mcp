@@ -4,7 +4,7 @@ Fetches one page of each type anonymously with the real `TabelogClient` and
 writes what it saw to `live-report.json` (or `$TABELOG_LIVE_REPORT`): which
 pages were challenged, how each was fetched, whether solver clearance was
 replayed, and markers of content gated behind a login. Runs with the solver
-mode and URL from `TABELOG_MCP_FLARESOLVERR_MODE` / `_URL`, so run it once per
+mode and URL from `UMAI_MCP_FLARESOLVERR_MODE` / `_URL`, so run it once per
 mode. Never part of CI.
 """
 
@@ -16,17 +16,17 @@ import anyio
 import pytest
 from selectolax.lexbor import LexborHTMLParser
 
-from tabelog_mcp.config import Settings
-from tabelog_mcp.tabelog.client import TabelogClient
-from tabelog_mcp.tabelog.errors import ChallengeBlockedError, TabelogError
+from umai_mcp.config import Settings
+from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.errors import ChallengeBlockedError, TabelogError
 
 pytestmark = [pytest.mark.live, pytest.mark.anyio]
 
-# Read at import time: the autouse fixture in conftest.py clears TABELOG_MCP_* for tests.
+# Read at import time: the autouse fixture in conftest.py clears UMAI_MCP_* for tests.
 ENV = {
-    name.removeprefix("TABELOG_MCP_").lower(): value
+    name.removeprefix("UMAI_MCP_").lower(): value
     for name, value in os.environ.items()
-    if name.startswith("TABELOG_MCP_FLARESOLVERR_")
+    if name.startswith("UMAI_MCP_FLARESOLVERR_")
 }
 REPORT = anyio.Path(os.environ.get("TABELOG_LIVE_REPORT", "live-report.json"))
 

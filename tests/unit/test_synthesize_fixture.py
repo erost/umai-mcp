@@ -2,8 +2,8 @@ import pytest
 from selectolax.lexbor import LexborHTMLParser
 from synthesize_fixture import Options, synthesize
 
-from tabelog_mcp.tabelog.models import Page, SearchResults
-from tabelog_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
+from umai_mcp.tabelog.models import Page, SearchResults
+from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 
 
 def item(rst_id: str, name: str, area: str = "人形町駅 250m / ピザ", rating: str = "3.61") -> str:

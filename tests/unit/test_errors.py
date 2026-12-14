@@ -1,4 +1,4 @@
-from tabelog_mcp.tabelog.errors import TabelogError, UpstreamError
+from umai_mcp.tabelog.errors import TabelogError, UpstreamError
 
 
 def test_error_names_the_path() -> None:

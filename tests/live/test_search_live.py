@@ -1,26 +1,26 @@
 """Opt-in live searches against tabelog.com (`mise run test -m live`).
 
 Checks that the search path and the list-page parser still match the site.
-List pages are challenged, so run with `TABELOG_MCP_FLARESOLVERR_MODE=solve` and
-`TABELOG_MCP_FLARESOLVERR_URL`. Never part of CI.
+List pages are challenged, so run with `UMAI_MCP_FLARESOLVERR_MODE=solve` and
+`UMAI_MCP_FLARESOLVERR_URL`. Never part of CI.
 """
 
 import os
 
 import pytest
 
-from tabelog_mcp.config import Settings
-from tabelog_mcp.tabelog.client import TabelogClient
-from tabelog_mcp.tabelog.models import SearchResults
-from tabelog_mcp.tabelog.search import parse_query, search_restaurants
+from umai_mcp.config import Settings
+from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.models import SearchResults
+from umai_mcp.tabelog.search import parse_query, search_restaurants
 
 pytestmark = [pytest.mark.live, pytest.mark.anyio]
 
-# Read at import time: the autouse fixture in conftest.py clears TABELOG_MCP_* for tests.
+# Read at import time: the autouse fixture in conftest.py clears UMAI_MCP_* for tests.
 ENV = {
-    name.removeprefix("TABELOG_MCP_").lower(): value
+    name.removeprefix("UMAI_MCP_").lower(): value
     for name, value in os.environ.items()
-    if name.startswith("TABELOG_MCP_FLARESOLVERR_")
+    if name.startswith("UMAI_MCP_FLARESOLVERR_")
 }
 UDON_IN_NIHONBASHI = {"prefecture": "tokyo", "area": "A1302", "genre": "udon"}
 

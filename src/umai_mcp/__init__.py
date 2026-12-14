@@ -2,4 +2,4 @@
 
 from importlib.metadata import version
 
-__version__ = version("tabelog-mcp")
+__version__ = version("umai-mcp")

@@ -7,10 +7,10 @@ import httpx2
 import pytest
 from structlog.testing import capture_logs
 
-from tabelog_mcp.config import Settings
-from tabelog_mcp.tabelog import client as client_module
-from tabelog_mcp.tabelog.client import BASE_URL, TabelogClient
-from tabelog_mcp.tabelog.errors import (
+from umai_mcp.config import Settings
+from umai_mcp.tabelog import client as client_module
+from umai_mcp.tabelog.client import BASE_URL, TabelogClient
+from umai_mcp.tabelog.errors import (
     ChallengeBlockedError,
     InvalidPathError,
     NetworkError,
@@ -127,7 +127,8 @@ async def test_fetches_japanese_page_with_honest_headers() -> None:
 
     [request] = site.requests
     assert str(request.url) == f"{BASE_URL}/tokyo/rstLst/?SrtT=rt"
-    assert request.headers["user-agent"].startswith("tabelog-mcp/")
+    assert request.headers["user-agent"].startswith("umai-mcp/")
+    assert "+https://github.com/erost/umai-mcp" in request.headers["user-agent"]
     assert request.headers["accept-language"] == "ja"
     assert "cookie" not in request.headers
     assert page.path == "/tokyo/rstLst/?SrtT=rt"
@@ -217,7 +218,7 @@ async def test_challenge_without_solver_is_blocked(*, header: bool) -> None:
         with pytest.raises(ChallengeBlockedError) as raised:
             await client.fetch_page("/tokyo/A1301/A130101/13002251/")
 
-    assert "TABELOG_MCP_FLARESOLVERR_MODE" in str(raised.value)
+    assert "UMAI_MCP_FLARESOLVERR_MODE" in str(raised.value)
 
 
 @pytest.mark.anyio
@@ -493,7 +494,7 @@ async def test_expired_clearance_is_not_sent() -> None:
         clearance = client.clearance
 
     later = site.requests[1]
-    assert later.headers["user-agent"].startswith("tabelog-mcp/")
+    assert later.headers["user-agent"].startswith("umai-mcp/")
     assert "cookie" not in later.headers
     assert clearance is None
 
@@ -540,7 +541,7 @@ async def test_solve_mode_keeps_no_clearance() -> None:
         assert client.clearance is None
 
     later = site.requests[1]
-    assert later.headers["user-agent"].startswith("tabelog-mcp/")
+    assert later.headers["user-agent"].startswith("umai-mcp/")
     assert "cookie" not in later.headers
 
 

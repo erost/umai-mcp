@@ -11,7 +11,7 @@ def anyio_backend() -> str:
 
 @pytest.fixture(autouse=True)
 def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the developer's TABELOG_MCP_* variables out of tests."""
+    """Keep the developer's UMAI_MCP_* variables out of tests."""
     for name in os.environ:
-        if name.startswith("TABELOG_MCP_"):
+        if name.startswith("UMAI_MCP_"):
             monkeypatch.delenv(name)

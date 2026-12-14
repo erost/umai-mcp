@@ -1,5 +1,5 @@
 [project]
-name = "tabelog-mcp"
+name = "umai-mcp"
 version = "0.1.0"
 description = "MCP server to search restaurants on tabelog.com"
 readme = "README.md"
@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tabelog-mcp = "tabelog_mcp.__main__:main"
+umai-mcp = "umai_mcp.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -105,9 +105,9 @@ addopts = ["-m", "not live", "--cov", "--cov-report=term-missing"]
 markers = ["live: hits tabelog.com over the network; opt-in with `-m live`"]
 
 [tool.coverage.run]
-source = ["tabelog_mcp"]
+source = ["umai_mcp"]
 branch = true
-omit = ["*/tabelog_mcp/__main__.py"]
+omit = ["*/umai_mcp/__main__.py"]
 
 [tool.coverage.report]
 fail_under = 90

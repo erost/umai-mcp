@@ -18,19 +18,19 @@ import httpx2
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from tabelog_mcp import __version__
-from tabelog_mcp.config import Settings
-from tabelog_mcp.tabelog.errors import (
+from umai_mcp import __version__
+from umai_mcp.config import Settings
+from umai_mcp.tabelog.errors import (
     ChallengeBlockedError,
     InvalidPathError,
     NetworkError,
     NotFoundError,
     UpstreamError,
 )
-from tabelog_mcp.tabelog.models import Page
+from umai_mcp.tabelog.models import Page
 
 BASE_URL = "https://tabelog.com"
-USER_AGENT = f"tabelog-mcp/{__version__} (+https://github.com/erost/tabelog-mcp)"
+USER_AGENT = f"umai-mcp/{__version__} (+https://github.com/erost/umai-mcp)"
 ACCEPT_LANGUAGE = "ja"
 TIMEOUT = httpx2.Timeout(10.0, connect=5.0)
 
@@ -256,7 +256,7 @@ class TabelogClient:
             if self._solver is None:
                 raise ChallengeBlockedError(
                     path,
-                    f"{BLOCKED} (set TABELOG_MCP_FLARESOLVERR_MODE to retry through FlareSolverr)",
+                    f"{BLOCKED} (set UMAI_MCP_FLARESOLVERR_MODE to retry through FlareSolverr)",
                 )
             return await self._solve(path, self._solver)
         if response.status_code == HTTPStatus.NOT_FOUND:

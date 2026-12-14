@@ -9,10 +9,10 @@ from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
-from tabelog_mcp.tabelog.client import TabelogClient
-from tabelog_mcp.tabelog.errors import InvalidQueryError
-from tabelog_mcp.tabelog.models import SearchQuery, SearchResults, Sort
-from tabelog_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
+from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.errors import InvalidQueryError
+from umai_mcp.tabelog.models import SearchQuery, SearchResults, Sort
+from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 
 SORT_PARAMS: Mapping[Sort, tuple[tuple[str, str], ...]] = {
     Sort.STANDARD: (),
