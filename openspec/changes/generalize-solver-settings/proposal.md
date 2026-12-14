@@ -11,10 +11,12 @@ request API, not that product, so its interface should say "solver".
 ## What Changes
 
 - **BREAKING** The settings `TABELOG_MCP_FLARESOLVERR_MODE`, `_URL` and `_TIMEOUT` become
-  `TABELOG_MCP_SOLVER_MODE`, `_URL` and `_TIMEOUT`. Same values, defaults and validation. No
-  aliases are kept for the old names: no version has been released.
+  `UMAI_MCP_SOLVER_MODE`, `_URL` and `_TIMEOUT`. The `UMAI_MCP_` prefix comes from the project
+  rename (#22), which lands first; at that point these settings are `UMAI_MCP_FLARESOLVERR_*`.
+  Same values, defaults and validation. No aliases are kept for the old names: no version has
+  been released.
 - User-facing text no longer names a specific solver. That covers the challenge-blocked error
-  (which now points at `TABELOG_MCP_SOLVER_MODE`), the configuration errors and the solver failure
+  (which now points at `UMAI_MCP_SOLVER_MODE`), the configuration errors and the solver failure
   messages.
 - The solver protocol is unchanged: `POST /v1` with the `request.get` command, as defined by
   FlareSolverr. Any service that implements it works. The spec and design still name that API as

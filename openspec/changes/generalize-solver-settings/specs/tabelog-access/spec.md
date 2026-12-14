@@ -11,7 +11,7 @@ The system SHALL support three solver modes: `off` (default), `solve` and `reuse
 #### Scenario: Solver off
 - **GIVEN** the solver mode is `off`
 - **WHEN** a direct fetch is challenged
-- **THEN** the fetch fails with a challenge-blocked error that says a solver can be configured with `TABELOG_MCP_SOLVER_MODE`, without naming a solver product
+- **THEN** the fetch fails with a challenge-blocked error that says a solver can be configured with `UMAI_MCP_SOLVER_MODE`, without naming a solver product
 
 #### Scenario: Solver fails
 - **GIVEN** the solver mode is `solve` or `reuse`
@@ -30,13 +30,13 @@ The system SHALL support three solver modes: `off` (default), `solve` and `reuse
 ## ADDED Requirements
 
 ### Requirement: Solver settings and messages name no product
-The system SHALL read the solver configuration from `TABELOG_MCP_SOLVER_MODE`, `TABELOG_MCP_SOLVER_URL` and `TABELOG_MCP_SOLVER_TIMEOUT` (default 60 seconds). Error messages and logs SHALL refer to "the solver" and SHALL NOT name a specific solver product.
+The system SHALL read the solver configuration from `UMAI_MCP_SOLVER_MODE`, `UMAI_MCP_SOLVER_URL` and `UMAI_MCP_SOLVER_TIMEOUT` (default 60 seconds). Error messages and logs SHALL refer to "the solver" and SHALL NOT name a specific solver product.
 
 #### Scenario: Solver settings by their generic names
-- **GIVEN** `TABELOG_MCP_SOLVER_MODE=solve` and `TABELOG_MCP_SOLVER_URL` set to a solver endpoint
+- **GIVEN** `UMAI_MCP_SOLVER_MODE=solve` and `UMAI_MCP_SOLVER_URL` set to a solver endpoint
 - **WHEN** a direct fetch is challenged
-- **THEN** the request is retried through that endpoint, with the solve time limit taken from `TABELOG_MCP_SOLVER_TIMEOUT` (60 seconds by default)
+- **THEN** the request is retried through that endpoint, with the solve time limit taken from `UMAI_MCP_SOLVER_TIMEOUT` (60 seconds by default)
 
 #### Scenario: Configuration error names the generic settings
-- **WHEN** the server starts with `TABELOG_MCP_SOLVER_MODE=solve` and no `TABELOG_MCP_SOLVER_URL`
+- **WHEN** the server starts with `UMAI_MCP_SOLVER_MODE=solve` and no `UMAI_MCP_SOLVER_URL`
 - **THEN** startup fails with a configuration error that names the solver URL setting and no solver product
