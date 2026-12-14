@@ -3,7 +3,7 @@ from mcp import Client
 
 from umai_mcp import __version__
 from umai_mcp.config import Settings
-from umai_mcp.server import create_server, transport_security
+from umai_mcp.server import SERVER_NAME, create_server, transport_security
 from umai_mcp.tabelog.client import TabelogClient
 
 
@@ -11,7 +11,7 @@ from umai_mcp.tabelog.client import TabelogClient
 async def test_server_connects_and_exposes_no_tools() -> None:
     async with Client(create_server(Settings())) as client:
         assert client.server_info is not None
-        assert client.server_info.name == "umai-mcp"
+        assert client.server_info.name == SERVER_NAME
         assert client.server_info.version == __version__
         result = await client.list_tools()
 
