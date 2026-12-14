@@ -18,11 +18,11 @@ The system SHALL fetch every tabelog.com page in its Japanese edition. It SHALL 
 - **THEN** the fetch fails with an invalid-path error and no request is sent
 
 ### Requirement: Requests identify the client honestly
-The system SHALL identify direct requests to tabelog.com with a User-Agent that names `tabelog-mcp`, its version and the project URL, and SHALL NOT present itself as a web browser. The only exception is a request that carries reused solver clearance, which SHALL send the solver's User-Agent because Cloudflare binds the clearance to it.
+The system SHALL identify direct requests to tabelog.com with a User-Agent that names `umai-mcp`, its version and the project URL (`https://github.com/erost/umai-mcp`), and SHALL NOT present itself as a web browser. The only exception is a request that carries reused solver clearance, which SHALL send the solver's User-Agent because Cloudflare binds the clearance to it.
 
 #### Scenario: User-Agent on direct requests
 - **WHEN** a page is fetched directly from tabelog.com without solver clearance
-- **THEN** the `User-Agent` header starts with `tabelog-mcp/` followed by the server version
+- **THEN** the `User-Agent` header starts with `umai-mcp/` followed by the server version and contains `https://github.com/erost/umai-mcp`
 
 #### Scenario: User-Agent with reused clearance
 - **GIVEN** the solver mode is `reuse` and clearance is held
@@ -117,12 +117,12 @@ In `reuse` mode the system SHALL keep the tabelog.com cookies and User-Agent ret
 #### Scenario: Clearance expired
 - **GIVEN** the solver mode is `reuse` and the held clearance has passed its expiry
 - **WHEN** a page is fetched
-- **THEN** the direct request carries no solver cookies and uses the `tabelog-mcp` User-Agent
+- **THEN** the direct request carries no solver cookies and uses the `umai-mcp` User-Agent
 
 #### Scenario: Solve mode keeps nothing
 - **GIVEN** the solver mode is `solve` and a previous fetch was solved
 - **WHEN** another page is fetched
-- **THEN** the direct request carries no solver cookies and uses the `tabelog-mcp` User-Agent
+- **THEN** the direct request carries no solver cookies and uses the `umai-mcp` User-Agent
 
 ### Requirement: Fetch failures are reported as typed errors
 The system SHALL report every failed fetch as one of a fixed set of error kinds: invalid path, challenge blocked, not found (404), upstream error (429 or 5xx, or another unexpected status), or network error (connection failure or timeout). Each error SHALL include the requested path.
