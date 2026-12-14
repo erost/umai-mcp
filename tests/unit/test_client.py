@@ -19,7 +19,7 @@ from umai_mcp.tabelog.errors import (
 )
 
 CHALLENGE_HTML = (Path(__file__).parents[1] / "fixtures/html/cloudflare_challenge.html").read_text()
-SOLVER_URL = "http://flaresolverr:8191"
+SOLVER_URL = "http://solver:8191"
 SOLVER_UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0 Safari/537.36"
 WALL_START = 1_800_000_000.0
 
@@ -102,8 +102,8 @@ def make_client(
     **settings: object,
 ) -> TabelogClient:
     if solver is not None:
-        settings.setdefault("flaresolverr_mode", "solve")
-        settings.setdefault("flaresolverr_url", SOLVER_URL)
+        settings.setdefault("solver_mode", "solve")
+        settings.setdefault("solver_url", SOLVER_URL)
     time = time or FakeTime()
     return TabelogClient(
         Settings.model_validate(settings),
@@ -218,7 +218,8 @@ async def test_challenge_without_solver_is_blocked(*, header: bool) -> None:
         with pytest.raises(ChallengeBlockedError) as raised:
             await client.fetch_page("/tokyo/A1301/A130101/13002251/")
 
-    assert "UMAI_MCP_FLARESOLVERR_MODE" in str(raised.value)
+    assert "UMAI_MCP_SOLVER_MODE" in str(raised.value)
+    assert "flaresolverr" not in str(raised.value).lower()
 
 
 @pytest.mark.anyio
@@ -413,7 +414,8 @@ async def test_solver_failures_are_blocked(reply: httpx2.Response | Exception) -
         with pytest.raises(ChallengeBlockedError) as raised:
             await client.fetch_page("/tokyo/A1301/A130101/13002251/")
 
-    assert "FlareSolverr" in str(raised.value)
+    assert "the solver" in str(raised.value)
+    assert "flaresolverr" not in str(raised.value).lower()
 
 
 @pytest.mark.anyio
@@ -448,7 +450,7 @@ async def test_reuse_replays_clearance_on_later_requests() -> None:
     site = Recorder(challenge(), ok())
     solver = Recorder(solved(cookies=clearance_cookies()))
 
-    async with make_client(site, solver=solver, flaresolverr_mode="reuse") as client:
+    async with make_client(site, solver=solver, solver_mode="reuse") as client:
         await client.fetch_page("/tokyo/A1301/A130101/13002251/")
         page = await client.fetch_page("/tokyo/A1301/A130101/13002251/dtlrvwlst/")
 
@@ -468,7 +470,7 @@ async def test_challenged_clearance_is_dropped_and_solved_again() -> None:
         solved(cookies=clearance_cookies("clear-2")),
     )
 
-    async with make_client(site, solver=solver, flaresolverr_mode="reuse") as client:
+    async with make_client(site, solver=solver, solver_mode="reuse") as client:
         await client.fetch_page("/a/")
         page = await client.fetch_page("/b/")
         clearance = client.clearance
@@ -487,7 +489,7 @@ async def test_expired_clearance_is_not_sent() -> None:
     expires = time.wall() + 100
     solver = Recorder(solved(cookies=clearance_cookies(expires=expires)))
 
-    async with make_client(site, solver=solver, time=time, flaresolverr_mode="reuse") as client:
+    async with make_client(site, solver=solver, time=time, solver_mode="reuse") as client:
         await client.fetch_page("/a/")
         time.now += 101
         await client.fetch_page("/b/")
@@ -505,7 +507,7 @@ async def test_clearance_without_expiry_uses_the_fallback_lifetime() -> None:
     solver = Recorder(solved(cookies=[cookie("cf_clearance", "c")]))
 
     async with make_client(
-        Recorder(challenge()), solver=solver, time=time, flaresolverr_mode="reuse"
+        Recorder(challenge()), solver=solver, time=time, solver_mode="reuse"
     ) as client:
         await client.fetch_page("/a/")
         clearance = client.clearance
@@ -523,9 +525,7 @@ async def test_clearance_without_expiry_uses_the_fallback_lifetime() -> None:
 async def test_unusable_clearance_is_not_stored(cookies: list[Json], user_agent: str) -> None:
     solver = Recorder(solved(cookies=cookies, user_agent=user_agent))
 
-    async with make_client(
-        Recorder(challenge()), solver=solver, flaresolverr_mode="reuse"
-    ) as client:
+    async with make_client(Recorder(challenge()), solver=solver, solver_mode="reuse") as client:
         await client.fetch_page("/a/")
         assert client.clearance is None
 
@@ -535,7 +535,7 @@ async def test_solve_mode_keeps_no_clearance() -> None:
     site = Recorder(challenge(), ok())
     solver = Recorder(solved(cookies=clearance_cookies()))
 
-    async with make_client(site, solver=solver, flaresolverr_mode="solve") as client:
+    async with make_client(site, solver=solver, solver_mode="solve") as client:
         await client.fetch_page("/a/")
         await client.fetch_page("/b/")
         assert client.clearance is None
@@ -554,7 +554,7 @@ async def test_logs_outcomes_without_cookie_values() -> None:
     solver = Recorder(solved(cookies=clearance_cookies("secret-clearance")))
 
     with capture_logs() as logs:
-        async with make_client(site, solver=solver, flaresolverr_mode="reuse") as client:
+        async with make_client(site, solver=solver, solver_mode="reuse") as client:
             await client.fetch_page("/a/")
             await client.fetch_page("/b/")
             await client.fetch_page("/b/")

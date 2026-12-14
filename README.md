@@ -88,9 +88,9 @@ error.
 | `UMAI_MCP_ALLOWED_ORIGINS` | `["http://localhost:*",...]` | JSON list of accepted `Origin` headers |
 | `UMAI_MCP_LOG_LEVEL` | `INFO` | |
 | `UMAI_MCP_LOG_FORMAT` | `auto` | `auto`, `json` or `console` (logs go to stderr) |
-| `UMAI_MCP_FLARESOLVERR_MODE` | `off` | On a challenge: `off` fails the fetch; `solve` retries it through a FlareSolverr-compatible solver; `reuse` also replays the solver's cookies on later requests (currently no benefit on tabelog.com: prefer `solve`) |
-| `UMAI_MCP_FLARESOLVERR_URL` | unset | Solver endpoint; required unless the mode is `off`, rejected when it is |
-| `UMAI_MCP_FLARESOLVERR_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
+| `UMAI_MCP_SOLVER_MODE` | `off` | On a challenge: `off` fails the fetch; `solve` retries it through the solver; `reuse` also replays the solver's cookies on later requests (currently no benefit on tabelog.com: prefer `solve`) |
+| `UMAI_MCP_SOLVER_URL` | unset | Endpoint of a FlareSolverr-compatible solver; required unless the mode is `off`, rejected when it is |
+| `UMAI_MCP_SOLVER_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
 | `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
 
@@ -119,7 +119,7 @@ it; list pages are challenged, so capturing needs a solver configured, e.g.
 after tabelog.com changes its markup:
 
 ```sh
-UMAI_MCP_FLARESOLVERR_MODE=solve UMAI_MCP_FLARESOLVERR_URL=http://127.0.0.1:8191 \
+UMAI_MCP_SOLVER_MODE=solve UMAI_MCP_SOLVER_URL=http://127.0.0.1:8191 \
   uv run python scripts/capture_fixture.py '/tokyo/A1302/rstLst/udon/' restaurant_list_standard --items 5
 uv run python scripts/synthesize_fixture.py restaurant_list_standard --items 5   # again, offline
 mise run test --snapshot-update   # then review the snapshot diff

@@ -1,8 +1,8 @@
 """Opt-in live searches against tabelog.com (`mise run test -m live`).
 
 Checks that the search path and the list-page parser still match the site.
-List pages are challenged, so run with `UMAI_MCP_FLARESOLVERR_MODE=solve` and
-`UMAI_MCP_FLARESOLVERR_URL`. Never part of CI.
+List pages are challenged, so run with `UMAI_MCP_SOLVER_MODE=solve` and
+`UMAI_MCP_SOLVER_URL`. Never part of CI.
 """
 
 import os
@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.live, pytest.mark.anyio]
 ENV = {
     name.removeprefix("UMAI_MCP_").lower(): value
     for name, value in os.environ.items()
-    if name.startswith("UMAI_MCP_FLARESOLVERR_")
+    if name.startswith("UMAI_MCP_SOLVER_")
 }
 UDON_IN_NIHONBASHI = {"prefecture": "tokyo", "area": "A1302", "genre": "udon"}
 
