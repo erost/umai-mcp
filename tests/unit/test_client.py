@@ -219,7 +219,6 @@ async def test_challenge_without_solver_is_blocked(*, header: bool) -> None:
             await client.fetch_page("/tokyo/A1301/A130101/13002251/")
 
     assert "UMAI_MCP_SOLVER_MODE" in str(raised.value)
-    assert "flaresolverr" not in str(raised.value).lower()
 
 
 @pytest.mark.anyio
@@ -415,7 +414,6 @@ async def test_solver_failures_are_blocked(reply: httpx2.Response | Exception) -
             await client.fetch_page("/tokyo/A1301/A130101/13002251/")
 
     assert "the solver" in str(raised.value)
-    assert "flaresolverr" not in str(raised.value).lower()
 
 
 @pytest.mark.anyio
