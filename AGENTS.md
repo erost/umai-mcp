@@ -55,7 +55,7 @@ tests/
   fixtures/raw  real captures, gitignored: never committed
   live/         marked `live`, hits tabelog.com, opt-in (`-m live`)
 scripts/        dev/CI helpers: image smoke test, capture_fixture.py + synthesize_fixture.py (fixtures)
-compose.yaml    server + FlareSolverr for networked use
+compose.yaml    the server over Streamable HTTP
 ```
 
 - Tools fetch pages only through `TabelogClient.fetch_page` (reached via the server lifespan context). It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere. Search paths are built only by `tabelog/search.py` from a validated `SearchQuery`.
