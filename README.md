@@ -139,4 +139,4 @@ See [AGENTS.md](AGENTS.md) for the stack, conventions and all tasks.
 
 ## License
 
-[Apache-2.0](LICENSE)
+[MIT](LICENSE)

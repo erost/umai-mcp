@@ -40,7 +40,7 @@ ARG REVISION=unknown
 LABEL org.opencontainers.image.title="umai-mcp" \
       org.opencontainers.image.description="MCP server to search restaurants on tabelog.com" \
       org.opencontainers.image.source="https://github.com/erost/umai-mcp" \
-      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 
