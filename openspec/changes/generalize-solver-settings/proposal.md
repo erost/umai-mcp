@@ -3,18 +3,16 @@
 ## Why
 
 The settings, error messages and logs name one specific challenge-bypass tool
-(`TABELOG_MCP_FLARESOLVERR_*`, "retry through FlareSolverr"). The project's own documentation
+(`UMAI_MCP_FLARESOLVERR_*`, "retry through FlareSolverr"). The project's own documentation
 avoids promoting it (#17), yet every challenged fetch with no solver configured still tells the
 user to set up FlareSolverr. The server only needs a service that speaks FlareSolverr's
 request API, not that product, so its interface should say "solver".
 
 ## What Changes
 
-- **BREAKING** The settings `TABELOG_MCP_FLARESOLVERR_MODE`, `_URL` and `_TIMEOUT` become
-  `UMAI_MCP_SOLVER_MODE`, `_URL` and `_TIMEOUT`. The `UMAI_MCP_` prefix comes from the project
-  rename (#22), which lands first; at that point these settings are `UMAI_MCP_FLARESOLVERR_*`.
-  Same values, defaults and validation. No aliases are kept for the old names: no version has
-  been released.
+- **BREAKING** The settings `UMAI_MCP_FLARESOLVERR_MODE`, `_URL` and `_TIMEOUT` become
+  `UMAI_MCP_SOLVER_MODE`, `_URL` and `_TIMEOUT`. Same values, defaults and validation. No aliases
+  are kept for the old names: no version has been released.
 - User-facing text no longer names a specific solver. That covers the challenge-blocked error
   (which now points at `UMAI_MCP_SOLVER_MODE`), the configuration errors and the solver failure
   messages.
@@ -36,9 +34,9 @@ request API, not that product, so its interface should say "solver".
 
 ## Impact
 
-- `src/tabelog_mcp/config.py`: rename the three settings and their validation messages.
-- `src/tabelog_mcp/tabelog/client.py`: error and failure messages, docstrings.
-- `src/tabelog_mcp/tabelog/models.py`: the `fetched_via` docstring.
+- `src/umai_mcp/config.py`: rename the three settings, their docstrings and validation messages.
+- `src/umai_mcp/tabelog/client.py`: error and failure messages, docstrings.
+- `src/umai_mcp/tabelog/models.py`: the `fetched_via` docstring.
 - `tests/unit/test_config.py`, `tests/unit/test_client.py`, `tests/live/*`: the new names.
 - `README.md`: the configuration table and the capture command.
 - Anyone already running with the old variables has the solver turned off silently until they
