@@ -26,7 +26,7 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Run `mise run check` and verify it passes with the coverage gate. Then push the branch and verify that CI (`check`, `docker:build`, `docker:smoke`) passes on the implementation PR.
+- [x] 4.1 Run `mise run check` and verify it passes with the coverage gate. Then push the branch and verify that CI (`check`, `docker:build`, `docker:smoke`) passes on the implementation PR.
 
 ## Workflow follow-up
 
