@@ -4,7 +4,7 @@ Fetches one page of each type anonymously with the real `TabelogClient` and
 writes what it saw to `live-report.json` (or `$TABELOG_LIVE_REPORT`): which
 pages were challenged, how each was fetched, whether solver clearance was
 replayed, and markers of content gated behind a login. Runs with the solver
-mode and URL from `UMAI_MCP_FLARESOLVERR_MODE` / `_URL`, so run it once per
+mode and URL from `UMAI_MCP_SOLVER_MODE` / `_URL`, so run it once per
 mode. Never part of CI.
 """
 
@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.live, pytest.mark.anyio]
 ENV = {
     name.removeprefix("UMAI_MCP_").lower(): value
     for name, value in os.environ.items()
-    if name.startswith("UMAI_MCP_FLARESOLVERR_")
+    if name.startswith("UMAI_MCP_SOLVER_")
 }
 REPORT = anyio.Path(os.environ.get("TABELOG_LIVE_REPORT", "live-report.json"))
 
@@ -92,11 +92,11 @@ async def test_anonymous_access_per_page_type() -> None:
         # A second restaurant page right after: shows whether reuse avoids the solver.
         await probe("reviews_page_2", f"{restaurant}dtlrvwlst/COND-0/smp1/?PG=2")
 
-    report = {"mode": settings.flaresolverr_mode, "pages": rows}
+    report = {"mode": settings.solver_mode, "pages": rows}
     await REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
 
     fetched = [row for row in rows.values() if row["fetched_via"] in {"direct", "solver"}]
     assert fetched, "no page could be fetched at all"
     assert all(str(row["lang"]).startswith("ja") for row in fetched), rows
-    if settings.flaresolverr_mode != "off":
+    if settings.solver_mode != "off":
         assert not challenged, f"challenged despite the solver: {challenged}"

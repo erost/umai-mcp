@@ -3,7 +3,7 @@
 This is the only module that talks to the network. `TabelogClient.fetch_page`
 is the single entry point for tools: it keeps every page Japanese, paces and
 caches requests, detects Cloudflare challenges and, when configured, retries
-them through FlareSolverr (see the `add-tabelog-access` design, D1-D7).
+them through a solver (see the `add-tabelog-access` design, D1-D7).
 """
 
 import fnmatch
@@ -56,7 +56,7 @@ CACHE_MAX_ENTRIES = 128
 CLEARANCE_FALLBACK_SECONDS = 30 * 60.0
 """Lifetime of solver clearance whose `cf_clearance` cookie has no expiry."""
 SOLVER_TIMEOUT_MARGIN = 5.0
-"""Seconds added to the FlareSolverr solve timeout for the HTTP call around it."""
+"""Seconds added to the solver's solve timeout for the HTTP call around it."""
 
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
 
@@ -151,10 +151,10 @@ class TabelogClient:
             transport=transport,
         )
         self._solver: httpx2.AsyncClient | None = None
-        if settings.flaresolverr_mode != "off" and settings.flaresolverr_url is not None:
+        if settings.solver_mode != "off" and settings.solver_url is not None:
             self._solver = httpx2.AsyncClient(
-                base_url=str(settings.flaresolverr_url),
-                timeout=settings.flaresolverr_timeout + SOLVER_TIMEOUT_MARGIN,
+                base_url=str(settings.solver_url),
+                timeout=settings.solver_timeout + SOLVER_TIMEOUT_MARGIN,
                 transport=solver_transport,
             )
 
@@ -256,7 +256,7 @@ class TabelogClient:
             if self._solver is None:
                 raise ChallengeBlockedError(
                     path,
-                    f"{BLOCKED} (set UMAI_MCP_FLARESOLVERR_MODE to retry through FlareSolverr)",
+                    f"{BLOCKED} (set UMAI_MCP_SOLVER_MODE to retry through a solver)",
                 )
             return await self._solve(path, self._solver)
         if response.status_code == HTTPStatus.NOT_FOUND:
@@ -279,26 +279,29 @@ class TabelogClient:
             raise NetworkError(path, msg) from error
 
     async def _solve(self, path: str, solver: httpx2.AsyncClient) -> Page:
-        """Fetch a challenged page through FlareSolverr (design D3)."""
+        """Fetch a challenged page through the solver (design D3).
+
+        The solver speaks FlareSolverr's API: `POST /v1` with the `request.get` command.
+        """
         await self._wait_turn()
         started = self._clock()
         payload = {
             "cmd": "request.get",
             "url": f"{BASE_URL}{path}",
-            "maxTimeout": round(self._settings.flaresolverr_timeout * 1000),
+            "maxTimeout": round(self._settings.solver_timeout * 1000),
         }
         try:
             response = await solver.post("v1", json=payload)
         except httpx2.TransportError as error:
             log.warning("tabelog.solver", path=path, outcome="unreachable")
-            msg = f"{BLOCKED}; FlareSolverr failed ({type(error).__name__})"
+            msg = f"{BLOCKED}; the solver failed ({type(error).__name__})"
             raise ChallengeBlockedError(path, msg) from error
         duration = round(self._clock() - started, 3)
         try:
             reply = _SolverReply.model_validate_json(response.content)
         except ValidationError as error:
             log.warning("tabelog.solver", path=path, outcome="unreadable", duration=duration)
-            msg = f"{BLOCKED}; FlareSolverr answered HTTP {response.status_code}"
+            msg = f"{BLOCKED}; the solver answered HTTP {response.status_code}"
             raise ChallengeBlockedError(path, msg) from error
         solution = reply.solution
         if reply.status != "ok" or solution is None:
@@ -309,16 +312,16 @@ class TabelogClient:
                 message=reply.message,
                 duration=duration,
             )
-            msg = f"{BLOCKED}; FlareSolverr failed ({reply.message or reply.status})"
+            msg = f"{BLOCKED}; the solver failed ({reply.message or reply.status})"
             raise ChallengeBlockedError(path, msg)
         if looks_like_challenge(solution.response):
             log.warning("tabelog.solver", path=path, outcome="still_challenged", duration=duration)
-            msg = f"{BLOCKED}; FlareSolverr did not get past it"
+            msg = f"{BLOCKED}; the solver did not get past it"
             raise ChallengeBlockedError(path, msg)
         log.info(
             "tabelog.solver", path=path, outcome="solved", status=solution.status, duration=duration
         )
-        if self._settings.flaresolverr_mode == "reuse":
+        if self._settings.solver_mode == "reuse":
             self._store_clearance(solution)
         if solution.status == HTTPStatus.NOT_FOUND:
             raise NotFoundError(path, "no such page on tabelog.com")

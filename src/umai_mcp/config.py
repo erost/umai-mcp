@@ -45,18 +45,18 @@ class Settings(BaseSettings):
     log_format: LogFormat = "auto"
     """`auto` renders JSON unless stderr is a terminal."""
 
-    flaresolverr_mode: SolverMode = "off"
+    solver_mode: SolverMode = "off"
     """What to do when tabelog.com answers with a Cloudflare challenge.
 
-    `off` fails the fetch, `solve` retries it through FlareSolverr, and `reuse`
-    also replays the clearance FlareSolverr returns on later requests.
+    `off` fails the fetch, `solve` retries it through the solver, and `reuse`
+    also replays the clearance the solver returns on later requests.
     """
 
-    flaresolverr_url: HttpUrl | None = None
-    """FlareSolverr endpoint, e.g. `http://flaresolverr:8191`. Required unless mode is `off`."""
+    solver_url: HttpUrl | None = None
+    """Solver endpoint, e.g. `http://solver:8191`. Required unless mode is `off`."""
 
-    flaresolverr_timeout: float = Field(default=60.0, gt=0)
-    """Seconds FlareSolverr may spend solving one challenge."""
+    solver_timeout: float = Field(default=60.0, gt=0)
+    """Seconds the solver may spend solving one challenge."""
 
     request_interval: float = Field(default=3.0, ge=1)
     """Minimum seconds between the start of two requests to tabelog.com."""
@@ -66,10 +66,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _solver_settings_agree(self) -> Self:
-        if self.flaresolverr_mode != "off" and self.flaresolverr_url is None:
-            msg = f"flaresolverr_mode={self.flaresolverr_mode!r} requires flaresolverr_url"
+        if self.solver_mode != "off" and self.solver_url is None:
+            msg = f"solver_mode={self.solver_mode!r} requires solver_url"
             raise ValueError(msg)
-        if self.flaresolverr_mode == "off" and self.flaresolverr_url is not None:
-            msg = "flaresolverr_url is set but flaresolverr_mode is 'off'; set the mode too"
+        if self.solver_mode == "off" and self.solver_url is not None:
+            msg = "solver_url is set but solver_mode is 'off'; set the mode too"
             raise ValueError(msg)
         return self

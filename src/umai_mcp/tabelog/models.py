@@ -21,7 +21,7 @@ class Page(BaseModel):
 
     html: str
     fetched_via: FetchedVia
-    """`direct` from tabelog.com, or `solver` through FlareSolverr."""
+    """`direct` from tabelog.com, or `solver` through the solver."""
 
 
 class Prefecture(StrEnum):
