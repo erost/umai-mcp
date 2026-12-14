@@ -7,7 +7,7 @@
 ## 2. User-facing text
 
 - [x] 2.1 In `tabelog/client.py`, change the challenge-blocked and solver-failure messages to the design D3 wording. Reword the module docstring and the `SOLVER_TIMEOUT_MARGIN` docstring to say "solver". Keep one reference to FlareSolverr's `POST /v1` `request.get` API in the `_solve` docstring (design D2). Reword the `fetched_via` docstring in `tabelog/models.py`. Verify that the `tests/unit/test_client.py` assertions on these messages pass with the new wording, including that the no-solver error names `UMAI_MCP_SOLVER_MODE` and that the solver-failure test no longer expects `FlareSolverr` in the message.
-- [x] 2.2 Verify that `grep -rni flaresolverr src/` returns only the `_solve` protocol reference, and that `grep -rni flaresolverr tests/unit` returns only the assertions that messages do not name the product.
+- [x] 2.2 Verify that `grep -rni flaresolverr src/` returns only the `_solve` protocol reference and that `grep -rni flaresolverr tests/unit` returns nothing.
 - [x] 2.3 Rename the variables in `tests/live/test_access.py` and `tests/live/test_search_live.py`: the docstrings, the `UMAI_MCP_SOLVER_` environment filter and `settings.solver_mode`. Verify with `mise run typecheck`, and with `mise run test -m live` when a solver is available.
 
 ## 3. Documentation
