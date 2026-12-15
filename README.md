@@ -129,7 +129,7 @@ error.
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
 | `UMAI_MCP_DATA_DIR` | unset (`/data` in the image) | Directory for the location catalogue, kept across restarts; unset keeps it in memory |
 | `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location page's list of places stays current before it is fetched again |
-| `UMAI_MCP_CATALOGUE_FETCH_BUDGET` | `5` | Most location pages one name lookup may fetch (about 3 s each) |
+| `UMAI_MCP_CATALOGUE_FETCH_BUDGET` | `5` | Most location pages a name lookup may fetch when the name isn't known yet (about 3 s each); when it runs out, the closest matches are returned, marked incomplete. `0` resolves names only from the catalogue |
 
 When exposing the HTTP transport under another hostname, add it to `UMAI_MCP_ALLOWED_HOSTS`.
 
