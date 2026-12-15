@@ -1,21 +1,47 @@
+import os
+from pathlib import Path
+
+import anyio
 import pytest
 from mcp import Client
 
 from umai_mcp import __version__
-from umai_mcp.config import Settings
+from umai_mcp.config import ConfigurationError, Settings
 from umai_mcp.server import SERVER_NAME, create_server, transport_security
+from umai_mcp.tabelog.catalogue_store import FILE_NAME
 from umai_mcp.tabelog.client import TabelogClient
 
 
 @pytest.mark.anyio
-async def test_server_connects_and_exposes_no_tools() -> None:
+async def test_server_connects_and_exposes_its_tools() -> None:
     async with Client(create_server(Settings())) as client:
         assert client.server_info is not None
         assert client.server_info.name == SERVER_NAME
         assert client.server_info.version == __version__
         result = await client.list_tools()
 
-    assert result.tools == []
+    assert sorted(tool.name for tool in result.tools) == ["find_locations", "search_restaurants"]
+
+
+@pytest.mark.anyio
+async def test_startup_creates_the_catalogue_in_the_data_dir(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+
+    async with Client(create_server(Settings(data_dir=data_dir))):
+        assert await anyio.Path(data_dir / FILE_NAME).is_file()
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+async def test_an_unwritable_data_dir_stops_startup(tmp_path: Path) -> None:
+    directory = anyio.Path(tmp_path)
+    await directory.chmod(0o500)
+    try:
+        with pytest.raises(ConfigurationError, match="UMAI_MCP_DATA_DIR"):
+            async with Client(create_server(Settings(data_dir=tmp_path / "data"))):
+                pass
+    finally:
+        await directory.chmod(0o700)
 
 
 @pytest.mark.anyio

@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -51,8 +52,14 @@ def filled(store: CatalogueStore) -> CatalogueStore:
     return store
 
 
-def test_in_memory_when_no_data_dir() -> None:
-    store = filled(CatalogueStore.open(None))
+@pytest.fixture
+def store() -> Iterator[CatalogueStore]:
+    opened = filled(CatalogueStore.open(None))
+    yield opened
+    opened.close()
+
+
+def test_in_memory_when_no_data_dir(store: CatalogueStore) -> None:
 
     assert store.get("R1157") == STATIONS[0]
     assert store.children("A131101") == STATIONS
@@ -65,7 +72,6 @@ def test_in_memory_when_no_data_dir() -> None:
         "R1937",
     ]
     assert store.in_prefecture(Prefecture.OSAKA) == []
-    store.close()
 
 
 def test_entries_survive_close_and_reopen(tmp_path: Path) -> None:
@@ -80,8 +86,7 @@ def test_entries_survive_close_and_reopen(tmp_path: Path) -> None:
     store.close()
 
 
-def test_upsert_updates_and_keeps_a_known_name() -> None:
-    store = filled(CatalogueStore.open(None))
+def test_upsert_updates_and_keeps_a_known_name(store: CatalogueStore) -> None:
 
     store.upsert(SUB_AREA.model_copy(update={"name": None, "confirmed_at": 200.0}))
     store.set_listed("A131101", 300.0)
@@ -90,8 +95,7 @@ def test_upsert_updates_and_keeps_a_known_name() -> None:
     assert store.listed_at("A131101") == 300.0
 
 
-def test_delete_cascades_to_descendants_and_their_listings() -> None:
-    store = filled(CatalogueStore.open(None))
+def test_delete_cascades_to_descendants_and_their_listings(store: CatalogueStore) -> None:
 
     removed = store.delete("A1311")
 
