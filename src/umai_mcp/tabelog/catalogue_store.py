@@ -193,7 +193,18 @@ def _connect(target: Path | str) -> sqlite3.Connection:
     """Open the database, recreating it when its format version is not ours."""
     connection = sqlite3.connect(target)
     try:
+        return _prepare(connection, target)
+    except BaseException:
+        connection.close()
+        raise
+
+
+def _prepare(connection: sqlite3.Connection, target: Path | str) -> sqlite3.Connection:
+    """Check the format version of a fresh connection and create the schema if needed."""
+    try:
         version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+    except sqlite3.OperationalError:
+        raise  # cannot open or write the file: a configuration problem
     except sqlite3.DatabaseError:
         version = -1  # not a database at all: treat it like a foreign version
     if version not in {0, SCHEMA_VERSION} and isinstance(target, Path):
@@ -206,8 +217,7 @@ def _connect(target: Path | str) -> sqlite3.Connection:
         connection.close()
         for suffix in ("", "-wal", "-shm"):
             target.with_name(target.name + suffix).unlink(missing_ok=True)
-        connection = sqlite3.connect(target)
-        version = 0
+        return _connect(target)
     if version == 0:
         if isinstance(target, Path):
             connection.execute("PRAGMA journal_mode = WAL")

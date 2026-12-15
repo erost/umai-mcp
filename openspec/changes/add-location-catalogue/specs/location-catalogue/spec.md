@@ -92,7 +92,7 @@ Resolving a name SHALL take a prefecture and a Japanese name, optionally limited
 - **THEN** both give the same matches
 
 ### Requirement: Unknown names are looked up on the site within a request budget
-When a name has no match in a prefecture, resolution SHALL fetch location pages under it, starting with branches whose names match, and stop at the first match or after `UMAI_MCP_CATALOGUE_FETCH_BUDGET` requests (default 5). If nothing matched, it SHALL return no match and say that the search was incomplete.
+When a name has no exact match in a prefecture (for a name ending in 駅, a station), resolution SHALL fetch location pages under it, starting with branches whose names match, and stop at the first exact match or after `UMAI_MCP_CATALOGUE_FETCH_BUDGET` requests (default 5). It SHALL return the closest matches found, if any, and say when the budget ran out first.
 
 #### Scenario: Station found by descending
 - **GIVEN** the catalogue knows nothing below `tokyo`
@@ -103,6 +103,11 @@ When a name has no match in a prefecture, resolution SHALL fetch location pages 
 - **GIVEN** a fetch budget of 2
 - **WHEN** a name not linked from the first two pages fetched is resolved
 - **THEN** exactly two location pages are fetched, and the result has no match and is marked incomplete
+
+#### Scenario: Closest match when the budget runs out
+- **GIVEN** a fetch budget of 1 and a catalogue that knows nothing below `tokyo`
+- **WHEN** `上野駅` is resolved in `tokyo`
+- **THEN** only `/tokyo/` is fetched, and the area 上野・浅草・日暮里 is returned as the closest match, marked incomplete
 
 #### Scenario: Known name costs nothing
 - **GIVEN** 上野駅 was resolved before

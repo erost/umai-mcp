@@ -47,20 +47,20 @@
 
 ## 5. Catalogue service
 
-- [ ] 5.1 Add `LocationCatalogue.children(prefecture, parent)` in `tabelog/catalogue.py` (design D3, D7). It fetches the page when the listing is missing or stale, records and confirms the children, evicts the children that are gone, and serialises expansions under a lock. Verify with unit tests on a `TabelogClient` over `httpx2.MockTransport` serving the synthetic fixtures, with a controllable clock:
+- [x] 5.1 Add `LocationCatalogue.children(prefecture, parent)` in `tabelog/catalogue.py` (design D3, D7). It fetches the page when the listing is missing or stale, records and confirms the children, evicts the children that are gone, and serialises expansions under a lock. Verify with unit tests on a `TabelogClient` over `httpx2.MockTransport` serving the synthetic fixtures, with a controllable clock:
   - a fresh listing sends no request;
   - a stale listing re-fetches;
   - a vanished child is evicted with its descendants;
   - two concurrent calls send one request;
   - a 404 evicts the parent;
   - access errors pass through and leave the store unchanged.
-- [ ] 5.2 Add `LocationCatalogue.resolve(prefecture, name, kind=None)` (design D6): match ranking, the 駅 stem and station preference, a best-first descent ranked on `・`-separated name parts, the fetch budget and an `incomplete` flag. Verify with unit tests for every resolution scenario in the `location-catalogue` spec:
+- [x] 5.2 Add `LocationCatalogue.resolve(prefecture, name, kind=None)` (design D6): match ranking, the 駅 stem and station preference, a best-first descent ranked on `・`-separated name parts, the fetch budget and an `incomplete` flag. Verify with unit tests for every resolution scenario in the `location-catalogue` spec:
   - a station by name;
   - full-width and half-width forms;
   - descending from cold;
   - budget 2 exhausted;
   - a known name costs zero requests.
-- [ ] 5.3 Add `check(query)`, `confirm(query, results)` and `evict(query)` (design D5, D7, D8). Verify with unit tests:
+- [x] 5.3 Add `check(query)`, `confirm(query, results)` and `evict(query)` (design D5, D7, D8). Verify with unit tests:
   - a fresh conflicting pair is rejected with `NotFoundError` and no request;
   - a stale conflicting pair passes;
   - an unknown code passes;
@@ -70,7 +70,7 @@
 
 ## 6. Search flow and tools
 
-- [ ] 6.1 Add `run_search(client, catalogue, prefecture, location, genre, sort) -> SearchOutcome` to `tabelog/search.py` (design D9). Verify with unit tests on the mock transport for every new scenario in the `restaurant-search` delta:
+- [x] 6.1 Add `run_search(client, catalogue, prefecture, location, genre, sort) -> SearchOutcome` to `tabelog/search.py` (design D9). Verify with unit tests on the mock transport for every new scenario in the `restaurant-search` delta:
   - a station search path;
   - by codes, exactly one request;
   - a known wrong pair, with no request;
@@ -79,8 +79,8 @@
   - yakitori around 上野駅 by name;
   - a name plus codes is invalid;
   - a name not found reports `incomplete`.
-- [ ] 6.2 Change the lifespan to yield `AppContext(client, catalogue)` and open and close the store in it (design D10). Verify with `test_server.py`: startup with a `tmp_path` data dir creates `catalogue.sqlite3`, and an unwritable dir aborts startup with the configuration error.
-- [ ] 6.3 Add `tools/locations.py` (`find_locations`) and `tools/search.py` (`search_restaurants`), registered in `server.py`, with structured pydantic outputs, `TabelogError` as tool errors, and descriptions that ask for Japanese names and point to `find_locations` (design D10). Verify with in-memory MCP client tests: both tools are listed with enum schemas, the spec's tool scenarios pass, and an invalid genre returns an error result.
+- [x] 6.2 Change the lifespan to yield `AppContext(client, catalogue)` and open and close the store in it (design D10). Verify with `test_server.py`: startup with a `tmp_path` data dir creates `catalogue.sqlite3`, and an unwritable dir aborts startup with the configuration error.
+- [x] 6.3 Add `tools/locations.py` (`find_locations`) and `tools/search.py` (`search_restaurants`), registered in `server.py`, with structured pydantic outputs, `TabelogError` as tool errors, and descriptions that ask for Japanese names and point to `find_locations` (design D10). Verify with in-memory MCP client tests: both tools are listed with enum schemas, the spec's tool scenarios pass, and an invalid genre returns an error result.
 - [ ] 6.4 Add `tests/live/test_catalogue_live.py` (`-m live`): resolve 上野駅 in `tokyo` from an empty catalogue and expect `R1157` under `A131101` / `A1311`, then search yakitori there with the solver on. Verify by running `mise run test -m live` against a local solver, and record the request count and time in the PR description.
 
 ## 7. Container and docs

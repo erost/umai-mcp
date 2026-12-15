@@ -1,4 +1,4 @@
-"""Builds the MCP server. Tools are registered here as they are added (design D5)."""
+"""Builds the MCP server and registers its tools (design D5)."""
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
@@ -7,33 +7,53 @@ from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from umai_mcp import __version__
+from umai_mcp.app import AppContext
 from umai_mcp.config import Settings
+from umai_mcp.tabelog.catalogue import LocationCatalogue
+from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tools import locations, search
 
 SERVER_NAME = "umai-mcp"
+INSTRUCTIONS = (
+    "Search restaurants on tabelog.com. Places are named in Japanese: translate romaji "
+    "(Ebisu station -> 恵比寿駅) and use find_locations when a name is ambiguous."
+)
 
 
 def create_server(
     settings: Settings,
     client_factory: Callable[[Settings], TabelogClient] = TabelogClient,
-) -> MCPServer[TabelogClient]:
+) -> MCPServer[AppContext]:
     """Create the MCP server with all tools registered.
 
-    The server owns one `TabelogClient` for its lifetime; tools reach it through
-    `ctx.request_context.lifespan_context`. `client_factory` is for tests.
+    The server owns one `TabelogClient` and one location catalogue for its
+    lifetime; tools reach them through `ctx.request_context.lifespan_context`.
+    The catalogue is opened at startup, so an unusable `UMAI_MCP_DATA_DIR` stops
+    the server before it serves anything. `client_factory` is for tests.
     """
 
     @asynccontextmanager
-    async def lifespan(_server: MCPServer[TabelogClient]) -> AsyncGenerator[TabelogClient]:
-        async with client_factory(settings) as client:
-            yield client
+    async def lifespan(_server: MCPServer[AppContext]) -> AsyncGenerator[AppContext]:
+        store = CatalogueStore.open(settings.data_dir)
+        try:
+            async with client_factory(settings) as client:
+                yield AppContext(
+                    client=client,
+                    catalogue=LocationCatalogue.from_settings(client, store, settings),
+                )
+        finally:
+            store.close()
 
-    return MCPServer(
+    server = MCPServer(
         name=SERVER_NAME,
         version=__version__,
-        instructions="Search restaurants on tabelog.com.",
+        instructions=INSTRUCTIONS,
         lifespan=lifespan,
     )
+    search.register(server)
+    locations.register(server)
+    return server
 
 
 def transport_security(settings: Settings) -> TransportSecuritySettings:
