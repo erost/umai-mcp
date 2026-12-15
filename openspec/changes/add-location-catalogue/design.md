@@ -1,0 +1,171 @@
+# Design
+
+## Context
+
+See proposal.md (Why) for motivation, and `specs/location-catalogue/spec.md` and `specs/restaurant-search/spec.md` for the required behaviour.
+
+Current state:
+- `TabelogClient.fetch_page(path) -> Page` is the only network I/O. It handles pacing (one request at a time, 3 s apart), a 10-minute in-memory page cache, robots.txt and challenges, and raises `NotFoundError` on HTTP 404.
+- `tabelog/search.py` builds list paths from a validated `SearchQuery` (prefecture enum, area and sub-area codes) and calls `parse_restaurant_list`. That parser raises `NotFoundError` for the site's "page not found" page.
+- `server.py` builds an `MCPServer[TabelogClient]` with no tools.
+
+From the `add-restaurant-search` research (2026-12-10):
+- Prefecture, area, sub-area and station top pages load **without a challenge**, while list pages are challenged.
+- A location's canonical URL and breadcrumb give its full chain, for example 上野駅 `R1157` → 上野・御徒町・湯島 `A131101` → 上野・浅草・日暮里 `A1311` → 東京都.
+- Sub-areas don't always start with their area code (`A2701` holds `A270202`).
+- Station codes are one nationwide series.
+- It is still open which page lists all the stations of a sub-area.
+
+Decisions the user made for this change:
+- tabelog.com's location data is not committed. Only prefectures are.
+- Anything cached at runtime goes to a directory that can be mounted read-write.
+- Names are matched in Japanese. The MCP client translates romaji.
+- This change adds the first MCP tools.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Turn "yakitori around 恵比寿駅" into one list request, at a cost of a few cheap location page requests the first time and none afterwards.
+- Keep searches made by codes at exactly one request.
+- Keep the catalogue a cache. Deleting the data directory loses only time.
+
+**Non-Goals:**
+- Crawling a whole prefecture or the whole country, eagerly or in the background.
+- Romaji or kana-reading matching inside the server.
+- Sharing one catalogue between several server processes at the same time. SQLite tolerates it, but it is not designed for or tested.
+- Genre catalogue, pagination, `lunch` mode, `cond` and budget filters.
+
+## Decisions
+
+### D1. Only prefectures live in code
+
+`Prefecture` gains its Japanese name as a third value (`TOKYO = "tokyo", "13", "東京都"`). These are public administrative names and not tabelog.com data. Areas, sub-areas and stations exist only in the runtime store. Test fixtures keep the existing rule: synthetic pages with generated names and codes (`scripts/synthesize_fixture.py`). Live tests read real data but never write it to the repository.
+
+*Alternative:* commit a crawled data file, as issue #14 proposed. Rejected: that redistributes tabelog.com's location data.
+
+### D2. SQLite in `UMAI_MCP_DATA_DIR`, in memory when unset
+
+The store is the standard library's `sqlite3`, so there is no new dependency. It lives in `<data_dir>/catalogue.sqlite3`, uses WAL mode, and has a schema version in `PRAGMA user_version`. A database with a different version is deleted and recreated, because it is a cache (spec: discarded with a warning). When the data dir is unset, the store opens `:memory:`. That keeps one code path and makes tests use the real store.
+
+There are two tables:
+- `locations`
+  - `code` TEXT PRIMARY KEY. Area and sub-area codes contain the prefecture code, and station codes are nationwide, so codes are unique.
+  - `kind`: `area`, `sub_area` or `station`.
+  - `prefecture` slug.
+  - `parent` code: a prefecture slug for areas.
+  - `name`: NFKC-normalised. It is nullable for locations confirmed from a list page whose name wasn't read.
+  - `confirmed_at`: a UTC epoch.
+- `listings`: `parent` PRIMARY KEY and `listed_at`, the last time a parent's page was fetched and its children recorded.
+
+Deletes cascade to descendants with a recursive CTE.
+
+The calls are synchronous. Every statement touches a few rows on a local file, far below the 3 s request pacing, so moving them to a worker thread would add complexity for no gain.
+
+*Alternatives:*
+- A JSON file. Rejected: it needs hand-written atomic rewrites of the whole file on every confirmation, and cascades are harder.
+- `aiosqlite`. Rejected: a new dependency without a benefit at this scale.
+
+Startup creates the directory if needed and opens the database. A failure raises a configuration error that names `UMAI_MCP_DATA_DIR`.
+
+### D3. `LocationCatalogue` in `tabelog/catalogue.py`
+
+`LocationCatalogue` holds the store, the client and the settings for maximum age and fetch budget. It offers:
+- `children(prefecture, parent)`, which fetches the parent's page when its listing is missing or stale.
+- `resolve(prefecture, name, kind=None)`.
+- `check(query)`, the local pair check.
+- `confirm(query, page)`.
+- `evict(query)`.
+
+It lives in `tabelog/`, next to `search.py`, and reaches the network only through `fetch_page`. One `asyncio.Lock` serialises its expansions, so two concurrent lookups don't fetch the same page twice. Requests are serialised by the client anyway, so this costs no throughput.
+
+### D4. Location page parser
+
+`parsers/location_page.py` provides `parse_location_page(page) -> LocationPage`, with two parts:
+- The **breadcrumb chain**: code, kind and name from the root to this page. It comes from breadcrumb links, whose hrefs give the codes by their shape: `A####`, `A######`, `R…`.
+- The **children**: links whose path is this page's location plus exactly one deeper segment of the next kind, with their link text as the name.
+
+The prefecture page also links area/sub-area pairs (`/osaka/A2701/A270202/`). Both levels are recorded, and the sub-area's listing is not marked complete.
+
+Codes come from hrefs and never from text. `SELECTORS` are exported, and `synthesize_fixture.py` gets a step that keeps the breadcrumb and the location links with generated names and codes. The selectors and the station link source are fixed by task 1, from real captures in `tests/fixtures/raw/`.
+
+### D5. Learning from list pages without extra requests
+
+`parse_restaurant_list` also returns the page's breadcrumb chain, if present. Its selectors come from the task 1 captures. A successful search confirms every requested code, adding unknown ones with the parent the query implies and the name from the breadcrumb, when there is one. This covers the issue's "cache refresh" and "cache update" scenarios. The issue also wanted sibling sub-areas recorded from list pages. That is dropped: siblings are learnt reliably from the parent's own page when a lookup needs them, and list page navigation is challenged, so it is fragile to depend on.
+
+### D6. Name resolution: catalogue first, then best-first descent with a budget
+
+1. Normalise the query with `normalize_text`. If it ends in 駅, the stem without 駅 is also used, and stations are preferred.
+2. Match the prefecture's known locations, ranking exact matches first, then prefix, then substring, with the kind preference as a tie-breaker. A hit returns with no request.
+3. Otherwise, descend. The frontier starts with the prefecture. Each step expands the best frontier node whose listing is missing or stale by fetching its page (D4). Expanding costs one request; a fresh listing costs none. A node ranks higher when one of its name's `・`-separated parts overlaps the stem: 「恵比寿・代官山」 matches 恵比寿. Ties keep page order. After every expansion, step 2 runs again. The search stops at a match or when the budget (`catalogue_fetch_budget`, default 5) is spent. It then returns `incomplete=True`.
+
+For 恵比寿駅 in a cold catalogue, this is `/tokyo/` → the area whose name has 恵比寿 → its 恵比寿 sub-area → the station, which is 3 to 4 requests or about 9 to 12 s. Repeat lookups cost nothing.
+
+*Alternative:* a tabelog.com suggest or autocomplete endpoint. Not used: it is undocumented and unverified, and it may be challenged. It could replace step 3 later without changing the specs.
+
+### D7. Freshness and when the catalogue may reject
+
+The **maximum age** (`catalogue_max_age`, default 2,592,000 s, which is 30 days) applies to listings and to the pair check:
+- A stale listing is re-fetched only when a lookup needs it.
+- Children missing from a re-fetched page are evicted with their descendants.
+- The local pair check rejects only when the conflicting entry was confirmed within the maximum age. A stale or unknown entry always goes to the site.
+
+That is all "TTL increased" from the issue means here: every confirmation moves `confirmed_at` forward. There is no growing TTL, which would be harder to reason about and gives no measurable benefit at personal-use volume.
+
+### D8. Eviction on "not found"
+
+A search that fails with `NotFoundError`, whether an HTTP 404 or the "page not found" page, evicts the **deepest requested code** and its descendants. The error is then raised again unchanged. Location page fetches during resolution that come back 404 evict that location the same way.
+
+### D9. Search flow and models
+
+- `SearchQuery` gains `station: StationCode | None`, with `StationCode` matching `^R\d{1,6}$`. A validator requires a sub-area when a station is given. `build_search_path` adds the segment.
+- A new `LocationInput` model, built by the tool layer and validated in `tabelog/search.py`, holds either `name` or codes, never both.
+- `search.py` gains `run_search(client, catalogue, prefecture, location, genre, sort) -> SearchOutcome`:
+  1. Resolve the name if one is given.
+  2. Build the `SearchQuery`.
+  3. `catalogue.check`.
+  4. `fetch_page` and parse.
+  5. `catalogue.confirm`, or evict on not-found.
+  6. Return the results plus the searched location's chain.
+- `search_restaurants(client, query)` stays as the pure single-request core.
+
+### D10. Lifespan context and tools
+
+- `server.py`'s lifespan yields an `AppContext` (a frozen dataclass holding `client` and `catalogue`), and the server type becomes `MCPServer[AppContext]`. The catalogue store is opened and closed inside the lifespan, so a data-dir error aborts startup.
+- `tools/search.py` registers `search_restaurants`, and `tools/locations.py` registers `find_locations`.
+- Both take flat, documented arguments. Prefecture, genre and sort are enums, which gives the client the list of valid values in the JSON Schema.
+- Both return pydantic models as structured output.
+- `TabelogError` subclasses are raised as tool errors with their message.
+- The tool descriptions tell the client to pass Japanese names, which means translating romaji (Ebisu → 恵比寿駅), and to use `find_locations` when a name is ambiguous.
+
+### D11. Settings
+
+`config.py` gains three settings:
+- `data_dir: Path | None = None`
+- `catalogue_max_age: float = 2_592_000` (≥ 0; `0` means every listing is stale, so nothing is ever rejected locally)
+- `catalogue_fetch_budget: int = 5` (≥ 0)
+
+They are read from `UMAI_MCP_DATA_DIR`, `UMAI_MCP_CATALOGUE_MAX_AGE` and `UMAI_MCP_CATALOGUE_FETCH_BUDGET`.
+
+### D12. Container
+
+- The `Dockerfile` creates `/data` owned by `app:app` and sets `UMAI_MCP_DATA_DIR=/data`. There is no `VOLUME` instruction, so no anonymous volumes pile up. Without a mount, the catalogue lives in the container's writable layer: it survives `restart` but not re-creation.
+- `compose.yaml` mounts a named volume, `umai-mcp-data:/data`.
+- For stdio clients, the README shows `docker run -i -v umai-mcp-data:/data …`.
+- `scripts/smoke.py` starts the image with a temporary volume and checks that `catalogue.sqlite3` appears.
+
+## Risks / Trade-offs
+
+- [No page may list all the stations of a sub-area] → Task 1 captures a sub-area page and a station page first and pins down where station links appear. If sub-area pages don't link stations, stations are learnt only from pages that do link them: station pages' breadcrumbs and, if present, station links on area or sub-area pages. In that case `find_locations` marks station listings as possibly incomplete, and the spec scenarios on browsing stations are revised with `/opsx:update` before implementation continues.
+- [A retired genre slug gives "not found" and evicts a valid location] → Accepted. The catalogue is advisory, and the location is relearnt from its parent's page on the next lookup at a cost of one request. Genres are a fixed enum, so this needs a site change.
+- [The site moves a sub-area to another area] → The pair check uses only fresh entries. After at most the maximum age, or right after the first "not found", the site's answer wins.
+- [Name resolution adds requests, about 3 s each] → It is bounded by the fetch budget. It happens only for names the catalogue has not seen, and lookups in the same branch reuse what was learnt. Searches by code are unaffected.
+- [Ambiguous names, such as a station name shared by an area] → The ranking prefers exact matches and stations for 駅 names, and `search_restaurants` reports the location it used. The client can switch to `find_locations` and codes.
+- [The data volume holds tabelog.com data on the operator's machine] → That is the operator's own runtime cache, the same as the page cache, and it is never published. A local data dir under the repository (`/data/`) is added to `.gitignore`, so a developer's catalogue can't be committed by mistake.
+
+## Migration Plan
+
+The change is additive. Existing deployments without a mount keep working, with the catalogue in the container layer. Adding the compose volume makes it persistent. Rollback means reverting, after which the leftover `catalogue.sqlite3` is ignored. The format version (D2) handles later schema changes by recreating the database.
+
+## Open Questions
+
+- Selectors for breadcrumbs and location links, and where station links appear (task 1). Only the selectors and the fallback in Risks depend on this, not the approach.
