@@ -14,8 +14,8 @@ A search SHALL take a prefecture, which MUST be one of the 47 supported prefectu
 - **THEN** the page requested starts with `/tokyo/A1302/A130204/rstLst/`
 
 #### Scenario: Station
-- **WHEN** a search is made for prefecture `tokyo`, area `A1311`, sub-area `A131101`, station `R1157` and genre `yakitori`
-- **THEN** the page requested starts with `/tokyo/A1311/A131101/R1157/rstLst/yakitori/`
+- **WHEN** a search is made for prefecture `tokyo`, area `A1311`, sub-area `A131101` and station `R1157`, with no genre
+- **THEN** the page requested is `/tokyo/A1311/A131101/R1157/rstLst/`
 
 #### Scenario: Sub-area without area is rejected
 - **WHEN** a search gives sub-area `A130204` but no area
@@ -31,6 +31,21 @@ A search SHALL take a prefecture, which MUST be one of the 47 supported prefectu
 
 #### Scenario: Malformed codes are rejected
 - **WHEN** a search gives prefecture `Tokyo/../en`, or area `1302`, or sub-area `A13020`, or station `1157` or `R`
+- **THEN** it fails with an invalid-query error and no request is sent
+
+### Requirement: Genre comes from a supported set
+A search SHALL accept an optional genre, which MUST be one of the supported genre slugs (for example `udon`, `ramen`, `sushi`, `izakaya`). The system SHALL place the genre as the path segment after `rstLst/`, whatever the depth of the location: prefecture, area, sub-area or station. Before any request is sent, it SHALL reject any other value with an invalid-query error.
+
+#### Scenario: Genre in the path
+- **WHEN** a search is made for prefecture `tokyo`, area `A1302` and genre `udon`
+- **THEN** the page requested starts with `/tokyo/A1302/rstLst/udon/`
+
+#### Scenario: Genre at every location depth
+- **WHEN** a search for genre `yakitori` is made for `tokyo`; for `tokyo` / `A1311`; for `tokyo` / `A1311` / `A131101`; and for `tokyo` / `A1311` / `A131101` / `R1157`
+- **THEN** the pages requested start with `/tokyo/rstLst/yakitori/`, `/tokyo/A1311/rstLst/yakitori/`, `/tokyo/A1311/A131101/rstLst/yakitori/` and `/tokyo/A1311/A131101/R1157/rstLst/yakitori/` respectively
+
+#### Scenario: Unsupported genre is rejected
+- **WHEN** a search gives genre `lunch`, `cond04-00-00` or `pizza/2`
 - **THEN** it fails with an invalid-query error and no request is sent
 
 ### Requirement: Only the first page of results is fetched
