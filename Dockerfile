@@ -47,11 +47,15 @@ LABEL org.opencontainers.image.title="umai-mcp" \
 # tini runs as PID 1 and forwards signals. Without it the server is PID 1, where the
 # kernel ignores signals that have no handler, and `docker stop` on the stdio
 # transport waits for SIGKILL.
+# /data holds the location catalogue (UMAI_MCP_DATA_DIR). No VOLUME instruction, so
+# no anonymous volumes pile up: mount a named volume there to keep it across
+# container re-creation (compose.yaml does).
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends tini \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 app \
- && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+ && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
+ && install --directory --owner app --group app /data
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 
@@ -59,7 +63,8 @@ ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     UMAI_MCP_TRANSPORT=streamable-http \
     UMAI_MCP_HOST=0.0.0.0 \
-    UMAI_MCP_PORT=8000
+    UMAI_MCP_PORT=8000 \
+    UMAI_MCP_DATA_DIR=/data
 
 USER app
 EXPOSE 8000

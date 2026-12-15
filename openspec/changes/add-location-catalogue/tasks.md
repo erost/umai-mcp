@@ -81,13 +81,13 @@
   - a name not found reports `incomplete`.
 - [x] 6.2 Change the lifespan to yield `AppContext(client, catalogue)` and open and close the store in it (design D10). Verify with `test_server.py`: startup with a `tmp_path` data dir creates `catalogue.sqlite3`, and an unwritable dir aborts startup with the configuration error.
 - [x] 6.3 Add `tools/locations.py` (`find_locations`) and `tools/search.py` (`search_restaurants`), registered in `server.py`, with structured pydantic outputs, `TabelogError` as tool errors, and descriptions that ask for Japanese names and point to `find_locations` (design D10). Verify with in-memory MCP client tests: both tools are listed with enum schemas, the spec's tool scenarios pass, and an invalid genre returns an error result.
-- [ ] 6.4 Add `tests/live/test_catalogue_live.py` (`-m live`): resolve 上野駅 in `tokyo` from an empty catalogue and expect `R1157` under `A131101` / `A1311`, then search yakitori there with the solver on. Verify by running `mise run test -m live` against a local solver, and record the request count and time in the PR description.
+- [x] 6.4 Add `tests/live/test_catalogue_live.py` (`-m live`): resolve 上野駅 in `tokyo` from an empty catalogue and expect `R1157` under `A131101` / `A1311`, then search yakitori there with the solver on. Verify by running `mise run test -m live` against a local solver, and record the request count and time in the PR description.
 
 ## 7. Container and docs
 
-- [ ] 7.1 Update the `Dockerfile` to create `/data` owned by `app` and set `UMAI_MCP_DATA_DIR=/data`, and add the `umai-mcp-data` named volume to `compose.yaml` (design D12). Verify with `mise run docker:build` and `mise run compose:config`.
-- [ ] 7.2 Extend `scripts/smoke.py` to run the image with a temporary volume on `/data`, and check that `catalogue.sqlite3` exists after startup and that both tools are listed. Verify with `mise run docker:smoke IMAGE=umai-mcp:dev`.
-- [ ] 7.3 Update `AGENTS.md` (layout: `catalogue.py`, `catalogue_store.py`, `parsers/location_page.py` and `tools/`) and the README:
+- [x] 7.1 Update the `Dockerfile` to create `/data` owned by `app` and set `UMAI_MCP_DATA_DIR=/data`, and add the `umai-mcp-data` named volume to `compose.yaml` (design D12). Verify with `mise run docker:build` and `mise run compose:config`.
+- [x] 7.2 Extend `scripts/smoke.py` to run the image with a temporary volume on `/data`, and check that `catalogue.sqlite3` exists after startup and that both tools are listed. Verify with `mise run docker:smoke IMAGE=umai-mcp:dev`.
+- [x] 7.3 Update `AGENTS.md` (layout: `catalogue.py`, `catalogue_store.py`, `parsers/location_page.py` and `tools/`) and the README:
   - the data volume, including `docker run -i -v umai-mcp-data:/data` for stdio;
   - the two tools, with the Ebisu example;
   - that location data is learnt at runtime and never committed.
@@ -96,7 +96,7 @@
 
 ## 8. Integration
 
-- [ ] 8.1 Run `mise run check` and `openspec validate add-location-catalogue --strict`, and verify that both pass.
+- [x] 8.1 Run `mise run check` and `openspec validate add-location-catalogue --strict`, and verify that both pass.
 
 ## Workflow follow-up
 
