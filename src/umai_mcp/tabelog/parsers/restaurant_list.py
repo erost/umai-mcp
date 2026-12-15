@@ -9,6 +9,7 @@ from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from umai_mcp.tabelog.errors import NotFoundError, ParseError
 from umai_mcp.tabelog.models import Page, RestaurantSummary, SearchResults
+from umai_mcp.tabelog.parsers.location_page import BREADCRUMB, BREADCRUMB_CURRENT, read_breadcrumb
 from umai_mcp.tabelog.text import normalize_text
 
 # Selectors, kept together so a site redesign is a one-place fix.
@@ -41,6 +42,8 @@ SELECTORS = (
     CLOSED_DAYS,
     RANK,
     AWARD,
+    BREADCRUMB,
+    BREADCRUMB_CURRENT,
 )
 """Every selector above: `scripts/synthesize_fixture.py` keeps only what they match."""
 
@@ -60,14 +63,15 @@ def parse_restaurant_list(page: Page) -> SearchResults:
     if title is not None and normalize_text(title.text()).startswith(NOT_FOUND_TITLE):
         raise NotFoundError(page.path, "no such location on tabelog.com")
     total = _total(tree, page.path)
+    location = read_breadcrumb(tree, page.path)
     if total == 0:
         # A page with no matches lists restaurants it suggests instead: ignore them.
-        return SearchResults(path=page.path, total=0, restaurants=())
+        return SearchResults(path=page.path, total=0, restaurants=(), location=location)
     items = tree.css(ITEMS)
     if not items:
         raise ParseError(page.path, f"tabelog.com reports {total} restaurants but lists none")
     restaurants = tuple(_restaurant(item, page.path) for item in items)
-    return SearchResults(path=page.path, total=total, restaurants=restaurants)
+    return SearchResults(path=page.path, total=total, restaurants=restaurants, location=location)
 
 
 def _total(tree: LexborHTMLParser, path: str) -> int:

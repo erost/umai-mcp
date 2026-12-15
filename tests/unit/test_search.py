@@ -27,6 +27,30 @@ PATHS = [
     ({"prefecture": "tokyo", "sort": "review_count"}, "/tokyo/rstLst/?Srt=D&SrtT=rvcn"),
     ({"prefecture": "tokyo", "sort": "new_open"}, "/tokyo/rstLst/?Srt=D&SrtT=nod"),
     ({"prefecture": "tokyo", "sort": "standard"}, "/tokyo/rstLst/"),
+    (
+        {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "R1157"},
+        "/tokyo/A1311/A131101/R1157/rstLst/",
+    ),
+    # The genre follows rstLst/ whatever the depth of the location.
+    ({"prefecture": "tokyo", "genre": "yakitori"}, "/tokyo/rstLst/yakitori/"),
+    (
+        {"prefecture": "tokyo", "area": "A1311", "genre": "yakitori"},
+        "/tokyo/A1311/rstLst/yakitori/",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "genre": "yakitori"},
+        "/tokyo/A1311/A131101/rstLst/yakitori/",
+    ),
+    (
+        {
+            "prefecture": "tokyo",
+            "area": "A1311",
+            "sub_area": "A131101",
+            "station": "R1157",
+            "genre": "yakitori",
+        },
+        "/tokyo/A1311/A131101/R1157/rstLst/yakitori/",
+    ),
 ]
 
 
@@ -58,6 +82,14 @@ def test_every_built_path_is_fetchable(sort: Sort, genre: Genre | None) -> None:
             "sub-area A270202 is not in the prefecture of area A1302",
         ),
         ({"prefecture": "tokyo", "genre": "lunch"}, "genre: not a supported value"),
+        (
+            {"prefecture": "tokyo", "area": "A1311", "station": "R1157"},
+            "a station needs a sub-area",
+        ),
+        (
+            {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "1157"},
+            "station: String should match pattern",
+        ),
     ],
 )
 def test_parse_query_raises_invalid_query_error(fields: dict[str, str], reason: str) -> None:

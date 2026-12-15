@@ -1,0 +1,447 @@
+# serializer version: 1
+# name: test_snapshot[area]
+  dict({
+    'children': list([
+      dict({
+        'code': 'A131101',
+        'kind': 'sub_area',
+        'name': '地区1・地区1北',
+      }),
+      dict({
+        'code': 'A131102',
+        'kind': 'sub_area',
+        'name': '地区2・地区2北',
+      }),
+      dict({
+        'code': 'A131103',
+        'kind': 'sub_area',
+        'name': '地区3・地区3北',
+      }),
+      dict({
+        'code': 'A131104',
+        'kind': 'sub_area',
+        'name': '地区4・地区4北',
+      }),
+      dict({
+        'code': 'A131105',
+        'kind': 'sub_area',
+        'name': '地区5・地区5北',
+      }),
+      dict({
+        'code': 'A131106',
+        'kind': 'sub_area',
+        'name': '地区6・地区6北',
+      }),
+    ]),
+    'location': dict({
+      'area': dict({
+        'code': 'A1311',
+        'name': 'エリア1・エリア1東',
+      }),
+      'code': 'A1311',
+      'kind': 'area',
+      'name': 'エリア1・エリア1東',
+      'prefecture': 'tokyo',
+      'prefecture_name': '東京都',
+      'station': None,
+      'sub_area': None,
+    }),
+  })
+# ---
+# name: test_snapshot[area_city]
+  dict({
+    'children': list([
+      dict({
+        'code': 'A270101',
+        'kind': 'sub_area',
+        'name': '地区1・地区1北',
+      }),
+      dict({
+        'code': 'A270102',
+        'kind': 'sub_area',
+        'name': '地区2・地区2北',
+      }),
+      dict({
+        'code': 'A270103',
+        'kind': 'sub_area',
+        'name': '地区3・地区3北',
+      }),
+      dict({
+        'code': 'A270104',
+        'kind': 'sub_area',
+        'name': '地区4・地区4北',
+      }),
+      dict({
+        'code': 'A270105',
+        'kind': 'sub_area',
+        'name': '地区5・地区5北',
+      }),
+      dict({
+        'code': 'A270106',
+        'kind': 'sub_area',
+        'name': '地区6・地区6北',
+      }),
+      dict({
+        'code': 'A270107',
+        'kind': 'sub_area',
+        'name': '地区7・地区7北',
+      }),
+      dict({
+        'code': 'A270108',
+        'kind': 'sub_area',
+        'name': '地区8・地区8北',
+      }),
+      dict({
+        'code': 'A270201',
+        'kind': 'sub_area',
+        'name': '地区9・地区9北',
+      }),
+      dict({
+        'code': 'A270202',
+        'kind': 'sub_area',
+        'name': '地区10・地区10北',
+      }),
+      dict({
+        'code': 'A270203',
+        'kind': 'sub_area',
+        'name': '地区11・地区11北',
+      }),
+      dict({
+        'code': 'A270204',
+        'kind': 'sub_area',
+        'name': '地区12・地区12北',
+      }),
+      dict({
+        'code': 'A270205',
+        'kind': 'sub_area',
+        'name': '地区13・地区13北',
+      }),
+      dict({
+        'code': 'A270206',
+        'kind': 'sub_area',
+        'name': '地区14・地区14北',
+      }),
+      dict({
+        'code': 'A270301',
+        'kind': 'sub_area',
+        'name': '地区15・地区15北',
+      }),
+      dict({
+        'code': 'A270302',
+        'kind': 'sub_area',
+        'name': '地区16・地区16北',
+      }),
+      dict({
+        'code': 'A270304',
+        'kind': 'sub_area',
+        'name': '地区17・地区17北',
+      }),
+      dict({
+        'code': 'A270305',
+        'kind': 'sub_area',
+        'name': '地区18・地区18北',
+      }),
+      dict({
+        'code': 'A270306',
+        'kind': 'sub_area',
+        'name': '地区19・地区19北',
+      }),
+      dict({
+        'code': 'A270307',
+        'kind': 'sub_area',
+        'name': '地区20・地区20北',
+      }),
+      dict({
+        'code': 'A270401',
+        'kind': 'sub_area',
+        'name': '地区21・地区21北',
+      }),
+      dict({
+        'code': 'A270402',
+        'kind': 'sub_area',
+        'name': '地区22・地区22北',
+      }),
+      dict({
+        'code': 'A270403',
+        'kind': 'sub_area',
+        'name': '地区23・地区23北',
+      }),
+      dict({
+        'code': 'A270404',
+        'kind': 'sub_area',
+        'name': '地区24・地区24北',
+      }),
+      dict({
+        'code': 'A270405',
+        'kind': 'sub_area',
+        'name': '地区25・地区25北',
+      }),
+      dict({
+        'code': 'A270406',
+        'kind': 'sub_area',
+        'name': '地区26・地区26北',
+      }),
+      dict({
+        'code': 'A270407',
+        'kind': 'sub_area',
+        'name': '地区27・地区27北',
+      }),
+    ]),
+    'location': dict({
+      'area': dict({
+        'code': 'A2701',
+        'name': 'エリア1・エリア1東',
+      }),
+      'code': 'A2701',
+      'kind': 'area',
+      'name': 'エリア1・エリア1東',
+      'prefecture': 'osaka',
+      'prefecture_name': '大阪府',
+      'station': None,
+      'sub_area': None,
+    }),
+  })
+# ---
+# name: test_snapshot[prefecture]
+  dict({
+    'children': list([
+      dict({
+        'code': 'A1301',
+        'kind': 'area',
+        'name': 'エリア1・エリア1東',
+      }),
+      dict({
+        'code': 'A1302',
+        'kind': 'area',
+        'name': 'エリア2・エリア2東',
+      }),
+      dict({
+        'code': 'A1303',
+        'kind': 'area',
+        'name': 'エリア3・エリア3東',
+      }),
+      dict({
+        'code': 'A1304',
+        'kind': 'area',
+        'name': 'エリア4・エリア4東',
+      }),
+      dict({
+        'code': 'A1305',
+        'kind': 'area',
+        'name': 'エリア5・エリア5東',
+      }),
+      dict({
+        'code': 'A1306',
+        'kind': 'area',
+        'name': 'エリア6・エリア6東',
+      }),
+      dict({
+        'code': 'A1307',
+        'kind': 'area',
+        'name': 'エリア7・エリア7東',
+      }),
+      dict({
+        'code': 'A1308',
+        'kind': 'area',
+        'name': 'エリア8・エリア8東',
+      }),
+      dict({
+        'code': 'A1309',
+        'kind': 'area',
+        'name': 'エリア9・エリア9東',
+      }),
+      dict({
+        'code': 'A1310',
+        'kind': 'area',
+        'name': 'エリア10・エリア10東',
+      }),
+      dict({
+        'code': 'A1311',
+        'kind': 'area',
+        'name': 'エリア11・エリア11東',
+      }),
+      dict({
+        'code': 'A1314',
+        'kind': 'area',
+        'name': 'エリア12・エリア12東',
+      }),
+      dict({
+        'code': 'A1316',
+        'kind': 'area',
+        'name': 'エリア13・エリア13東',
+      }),
+      dict({
+        'code': 'A1323',
+        'kind': 'area',
+        'name': 'エリア14・エリア14東',
+      }),
+      dict({
+        'code': 'A1312',
+        'kind': 'area',
+        'name': 'エリア15・エリア15東',
+      }),
+      dict({
+        'code': 'A1313',
+        'kind': 'area',
+        'name': 'エリア16・エリア16東',
+      }),
+      dict({
+        'code': 'A1315',
+        'kind': 'area',
+        'name': 'エリア17・エリア17東',
+      }),
+      dict({
+        'code': 'A1317',
+        'kind': 'area',
+        'name': 'エリア18・エリア18東',
+      }),
+      dict({
+        'code': 'A1318',
+        'kind': 'area',
+        'name': 'エリア19・エリア19東',
+      }),
+      dict({
+        'code': 'A1319',
+        'kind': 'area',
+        'name': 'エリア20・エリア20東',
+      }),
+      dict({
+        'code': 'A1321',
+        'kind': 'area',
+        'name': 'エリア21・エリア21東',
+      }),
+      dict({
+        'code': 'A1322',
+        'kind': 'area',
+        'name': 'エリア22・エリア22東',
+      }),
+      dict({
+        'code': 'A1324',
+        'kind': 'area',
+        'name': 'エリア23・エリア23東',
+      }),
+      dict({
+        'code': 'A1320',
+        'kind': 'area',
+        'name': 'エリア24・エリア24東',
+      }),
+      dict({
+        'code': 'A1325',
+        'kind': 'area',
+        'name': 'エリア25・エリア25東',
+      }),
+      dict({
+        'code': 'A1326',
+        'kind': 'area',
+        'name': 'エリア26・エリア26東',
+      }),
+      dict({
+        'code': 'A1327',
+        'kind': 'area',
+        'name': 'エリア27・エリア27東',
+      }),
+      dict({
+        'code': 'A1328',
+        'kind': 'area',
+        'name': 'エリア28・エリア28東',
+      }),
+      dict({
+        'code': 'A1329',
+        'kind': 'area',
+        'name': 'エリア29・エリア29東',
+      }),
+      dict({
+        'code': 'A1330',
+        'kind': 'area',
+        'name': 'エリア30・エリア30東',
+      }),
+      dict({
+        'code': 'A1331',
+        'kind': 'area',
+        'name': 'エリア31・エリア31東',
+      }),
+    ]),
+    'location': dict({
+      'area': None,
+      'code': 'tokyo',
+      'kind': 'prefecture',
+      'name': '東京都',
+      'prefecture': 'tokyo',
+      'prefecture_name': '東京都',
+      'station': None,
+      'sub_area': None,
+    }),
+  })
+# ---
+# name: test_snapshot[sub_area]
+  dict({
+    'children': list([
+      dict({
+        'code': 'R1157',
+        'kind': 'station',
+        'name': 'テスト1駅',
+      }),
+      dict({
+        'code': 'R1937',
+        'kind': 'station',
+        'name': 'テスト2駅',
+      }),
+      dict({
+        'code': 'R905',
+        'kind': 'station',
+        'name': 'テスト3駅',
+      }),
+      dict({
+        'code': 'R1168',
+        'kind': 'station',
+        'name': 'テスト4駅',
+      }),
+      dict({
+        'code': 'R5364',
+        'kind': 'station',
+        'name': 'テスト5駅',
+      }),
+      dict({
+        'code': 'R6942',
+        'kind': 'station',
+        'name': 'テスト6駅',
+      }),
+      dict({
+        'code': 'R10362',
+        'kind': 'station',
+        'name': 'テスト7駅',
+      }),
+      dict({
+        'code': 'R1164',
+        'kind': 'station',
+        'name': 'テスト8駅',
+      }),
+      dict({
+        'code': 'R5086',
+        'kind': 'station',
+        'name': 'テスト9駅',
+      }),
+      dict({
+        'code': 'R3665',
+        'kind': 'station',
+        'name': 'テスト10駅',
+      }),
+    ]),
+    'location': dict({
+      'area': dict({
+        'code': 'A1311',
+        'name': 'エリア1・エリア1東',
+      }),
+      'code': 'A131101',
+      'kind': 'sub_area',
+      'name': '地区1・地区1北',
+      'prefecture': 'tokyo',
+      'prefecture_name': '東京都',
+      'station': None,
+      'sub_area': dict({
+        'code': 'A131101',
+        'name': '地区1・地区1北',
+      }),
+    }),
+  })
+# ---

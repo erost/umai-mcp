@@ -230,3 +230,6 @@ live-report.json
 
 # Real tabelog.com pages captured for fixtures: never committed (scripts/capture_fixture.py)
 tests/fixtures/raw/
+
+# Local location catalogue (UMAI_MCP_DATA_DIR=data): tabelog.com data, never committed
+/data/

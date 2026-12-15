@@ -1,5 +1,6 @@
 """Runtime configuration, read from `UMAI_MCP_*` environment variables."""
 
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, HttpUrl, model_validator
@@ -12,6 +13,10 @@ type SolverMode = Literal["off", "solve", "reuse"]
 
 LOCAL_HOSTS = ["localhost:*", "127.0.0.1:*", "[::1]:*"]
 LOCAL_ORIGINS = ["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"]
+
+
+class ConfigurationError(Exception):
+    """A setting is valid on its own but unusable at startup (e.g. an unwritable directory)."""
 
 
 class Settings(BaseSettings):
@@ -63,6 +68,22 @@ class Settings(BaseSettings):
 
     cache_ttl: float = Field(default=600.0, ge=0)
     """Seconds a fetched page is served from memory; `0` disables the cache."""
+
+    data_dir: Path | None = None
+    """Directory for data kept across restarts (the location catalogue).
+
+    Unset keeps it in memory only. The container image sets `/data`.
+    """
+
+    catalogue_max_age: float = Field(default=2_592_000.0, ge=0)
+    """Seconds a location page's list of places stays current (30 days).
+
+    After that, the page is fetched again when a lookup needs it. `0` makes every
+    list stale, so the catalogue never rejects a search locally.
+    """
+
+    catalogue_fetch_budget: int = Field(default=5, ge=0)
+    """Most location pages one name lookup may fetch from tabelog.com."""
 
     @model_validator(mode="after")
     def _solver_settings_agree(self) -> Self:

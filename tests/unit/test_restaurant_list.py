@@ -16,8 +16,15 @@ def page(html: str, path: str = PATH) -> Page:
     return Page(path=path, url=f"https://tabelog.com{path}", html=html, fetched_via="solver")
 
 
+FIXTURE_PATHS = {
+    "small": "/tokyo/A1302/A130204/rstLst/pizza/",
+    "no_match": "/tokyo/A1302/A130204/rstLst/tapioca/",
+}
+
+
 def fixture(name: str) -> Page:
-    return page((FIXTURES / f"restaurant_list_{name}.html").read_text())
+    path = FIXTURE_PATHS.get(name, PATH)
+    return page((FIXTURES / f"restaurant_list_{name}.html").read_text(), path)
 
 
 def item(body: str, rst_id: str = "13000001") -> str:
@@ -133,3 +140,23 @@ def test_sparse_item() -> None:
 
 def test_total_with_thousands_separator() -> None:
     assert parse_restaurant_list(list_page("139,753", item(""))).total == 139753
+
+
+def test_breadcrumb_names_the_searched_location() -> None:
+    results = parse_restaurant_list(fixture("small"))
+
+    assert results.location is not None
+    assert results.location.prefecture_name == "東京都"
+    assert results.location.area is not None
+    assert results.location.area.code == "A1302"
+    assert results.location.sub_area is not None
+    assert (results.location.sub_area.code, results.location.sub_area.name) == (
+        "A130204",
+        "地区1・地区1北",
+    )
+
+
+def test_page_without_breadcrumb_has_no_location() -> None:
+    results = parse_restaurant_list(list_page("1", item("")))
+
+    assert results.location is None
