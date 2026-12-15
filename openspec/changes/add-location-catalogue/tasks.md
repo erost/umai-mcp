@@ -12,7 +12,7 @@
 ## 2. Models and settings
 
 - [ ] 2.1 Add the Japanese name to every `Prefecture` member, e.g. `TOKYO = "tokyo", "13", "東京都"` (design D1). Verify with a unit test that all 47 names are present, unique and end in 都, 道, 府 or 県.
-- [ ] 2.2 Add `StationCode` (`^R\d{1,6}$`) and `SearchQuery.station`, with the rule that a station needs a sub-area, and add the station segment to `build_search_path` (design D9). Verify with unit tests for the spec's station path, a station without a sub-area, and the malformed `1157` and `R`. Also verify that a station path passes `validate_path`.
+- [ ] 2.2 Add `StationCode` (`^R\d{1,6}$`) and `SearchQuery.station`, with the rule that a station needs a sub-area, and add the station segment to `build_search_path` (design D9). Verify with unit tests for the spec's station path, the genre at every location depth, a station without a sub-area, and the malformed `1157` and `R`. Also verify that a station path passes `validate_path`.
 - [ ] 2.3 Add the location models to `models.py`: `LocationKind`, `Location` (kind, code, name, parent chain) and `LocationInput` (a name or codes, never both). Verify with unit tests that name plus codes is rejected and that either one alone is accepted.
 - [ ] 2.4 Add `data_dir`, `catalogue_max_age` and `catalogue_fetch_budget` to `Settings` (design D11), and document them in the README's configuration table. Verify with `test_config.py` cases for the defaults, the env var names and the lower bounds.
 
