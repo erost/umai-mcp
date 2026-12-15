@@ -14,7 +14,7 @@ From the `add-restaurant-search` research (2026-12-10):
 - A location's canonical URL and breadcrumb give its full chain, for example 上野駅 `R1157` → 上野・御徒町・湯島 `A131101` → 上野・浅草・日暮里 `A1311` → 東京都.
 - Sub-areas don't always start with their area code (`A2701` holds `A270202`).
 - Station codes are one nationwide series.
-- It is still open which page lists all the stations of a sub-area.
+- A sub-area page lists its stations (task 1 research, below).
 
 Decisions the user made for this change:
 - tabelog.com's location data is not committed. Only prefectures are.
@@ -84,13 +84,22 @@ It lives in `tabelog/`, next to `search.py`, and reaches the network only throug
 - The **breadcrumb chain**: code, kind and name from the root to this page. It comes from breadcrumb links, whose hrefs give the codes by their shape: `A####`, `A######`, `R…`.
 - The **children**: links whose path is this page's location plus exactly one deeper segment of the next kind, with their link text as the name.
 
-The prefecture page also links area/sub-area pairs (`/osaka/A2701/A270202/`). Both levels are recorded, and the sub-area's listing is not marked complete.
+Codes come from hrefs and never from text. `SELECTORS` are exported, and `synthesize_fixture.py` gets a step that keeps the breadcrumb and the location links with generated names and codes.
 
-Codes come from hrefs and never from text. `SELECTORS` are exported, and `synthesize_fixture.py` gets a step that keeps the breadcrumb and the location links with generated names and codes. The selectors and the station link source are fixed by task 1, from real captures in `tests/fixtures/raw/`.
+**Markup** (task 1: `/tokyo/`, `/tokyo/A1311/`, `/tokyo/A1311/A131101/`, `/tokyo/A1311/A131101/R1157/` and `/osaka/A2701/`, fetched on 2026-12-15 with the solver off, all loaded directly):
+
+| What | Selector | Notes |
+|---|---|---|
+| Breadcrumb | `ol.c-breadcrumbs--mappin li.c-breadcrumbs__item` | Links from 全国 down to the parent, using full names (東京都 → 上野・浅草・日暮里 → 上野・御徒町・湯島), then `.is-current span` with the current location's name (上野駅). The same block is on list pages. |
+| Children | `#js-leftnavi-area-balloon` `.list-balloon__list-item a`, `.list-balloon__sub-list-item a` | The 「エリアから探す」 ("search by area") picker. Areas on a prefecture page (31 for Tokyo), sub-areas on an area page (6 for `A1311`; 27 for Osaka city, which uses `__sub-list-item`), and **stations on a sub-area page** (10 for `A131101`, from 上野駅 `R1157` to 京成上野駅 `R3665`). |
+
+- Station links point to the station's list page (`/tokyo/A1311/A131101/R1157/rstLst/`). That is also the station's canonical URL.
+- The picker also holds links that are not children. On a station page these are distance filters (`?LstRange=SF`, 300m) and nearby facilities (`/tokyo/P002691/premiseLst/`). A link counts as a child only when its path is the page's location plus exactly one segment of the next kind, optionally followed by `rstLst/`. Everything else is ignored.
+- Prefecture and area pages also have shortcut lists of popular places (`.list-balloon__btn-item`). They carry shortened names (恵比寿 for `A130302`), and pairs from other areas. They are ignored: names are taken only from the picker and breadcrumbs, where they are the full names.
 
 ### D5. Learning from list pages without extra requests
 
-`parse_restaurant_list` also returns the page's breadcrumb chain, if present. Its selectors come from the task 1 captures. A successful search confirms every requested code, adding unknown ones with the parent the query implies and the name from the breadcrumb, when there is one. This covers the issue's "cache refresh" and "cache update" scenarios. The issue also wanted sibling sub-areas recorded from list pages. That is dropped: siblings are learnt reliably from the parent's own page when a lookup needs them, and list page navigation is challenged, so it is fragile to depend on.
+`parse_restaurant_list` also returns the page's breadcrumb chain, if present. List pages carry the same `c-breadcrumbs--mappin` block as location pages (D4). It was present on every captured list page and absent from the "page not found" page. A successful search confirms every requested code, adding unknown ones with the parent the query implies and the name from the breadcrumb, when there is one. This covers the issue's "cache refresh" and "cache update" scenarios. The issue also wanted sibling sub-areas recorded from list pages. That is dropped: siblings are learnt reliably from the parent's own page when a lookup needs them, and list page navigation is challenged, so it is fragile to depend on.
 
 ### D6. Name resolution: catalogue first, then best-first descent with a budget
 
@@ -163,7 +172,7 @@ They are read from `UMAI_MCP_DATA_DIR`, `UMAI_MCP_CATALOGUE_MAX_AGE` and `UMAI_M
 
 ## Risks / Trade-offs
 
-- [No page may list all the stations of a sub-area] → Task 1 captures a sub-area page and a station page first and pins down where station links appear. If sub-area pages don't link stations, stations are learnt only from pages that do link them: station pages' breadcrumbs and, if present, station links on area or sub-area pages. In that case `find_locations` marks station listings as possibly incomplete, and the spec scenarios on browsing stations are revised with `/opsx:update` before implementation continues.
+- [The picker might list only some of a sub-area's stations] → Nothing on the page says the list is cut short, and 10 stations for 上野・御徒町・湯島 matches the real area. If the live test or later use shows stations missing, the fix is in the parser alone.
 - [A retired genre slug gives "not found" and evicts a valid location] → Accepted. The catalogue is advisory, and the location is relearnt from its parent's page on the next lookup at a cost of one request. Genres are a fixed enum, so this needs a site change.
 - [The site moves a sub-area to another area] → The pair check uses only fresh entries. After at most the maximum age, or right after the first "not found", the site's answer wins.
 - [Name resolution adds requests, about 3 s each] → It is bounded by the fetch budget. It happens only for names the catalogue has not seen, and lookups in the same branch reuse what was learnt. Searches by code are unaffected.
@@ -173,7 +182,3 @@ They are read from `UMAI_MCP_DATA_DIR`, `UMAI_MCP_CATALOGUE_MAX_AGE` and `UMAI_M
 ## Migration Plan
 
 The change is additive. Existing deployments without a mount keep working, with the catalogue in the container layer. Adding the compose volume makes it persistent. Rollback means reverting, after which the leftover `catalogue.sqlite3` is ignored. The format version (D2) handles later schema changes by recreating the database.
-
-## Open Questions
-
-- Selectors for breadcrumbs and location links, and where station links appear (task 1). Only the selectors and the fallback in Risks depend on this, not the approach.

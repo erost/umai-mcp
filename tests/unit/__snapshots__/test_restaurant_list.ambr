@@ -1,7 +1,23 @@
 # serializer version: 1
 # name: test_snapshot[no_match]
   dict({
-    'path': '/tokyo/A1302/rstLst/udon/',
+    'location': dict({
+      'area': dict({
+        'code': 'A1302',
+        'name': 'エリア1・エリア1東',
+      }),
+      'code': 'A130204',
+      'kind': <LocationKind.SUB_AREA: 'sub_area'>,
+      'name': '地区1・地区1北',
+      'prefecture': <Prefecture.TOKYO: 'tokyo'>,
+      'prefecture_name': '東京都',
+      'station': None,
+      'sub_area': dict({
+        'code': 'A130204',
+        'name': '地区1・地区1北',
+      }),
+    }),
+    'path': '/tokyo/A1302/A130204/rstLst/tapioca/',
     'restaurants': tuple(
     ),
     'total': 0,
@@ -9,6 +25,19 @@
 # ---
 # name: test_snapshot[ranking]
   dict({
+    'location': dict({
+      'area': dict({
+        'code': 'A1302',
+        'name': 'エリア1・エリア1東',
+      }),
+      'code': 'A1302',
+      'kind': <LocationKind.AREA: 'area'>,
+      'name': 'エリア1・エリア1東',
+      'prefecture': <Prefecture.TOKYO: 'tokyo'>,
+      'prefecture_name': '東京都',
+      'station': None,
+      'sub_area': None,
+    }),
     'path': '/tokyo/A1302/rstLst/udon/',
     'restaurants': tuple(
       dict({
@@ -116,7 +145,23 @@
 # ---
 # name: test_snapshot[small]
   dict({
-    'path': '/tokyo/A1302/rstLst/udon/',
+    'location': dict({
+      'area': dict({
+        'code': 'A1302',
+        'name': 'エリア1・エリア1東',
+      }),
+      'code': 'A130204',
+      'kind': <LocationKind.SUB_AREA: 'sub_area'>,
+      'name': '地区1・地区1北',
+      'prefecture': <Prefecture.TOKYO: 'tokyo'>,
+      'prefecture_name': '東京都',
+      'station': None,
+      'sub_area': dict({
+        'code': 'A130204',
+        'name': '地区1・地区1北',
+      }),
+    }),
+    'path': '/tokyo/A1302/A130204/rstLst/pizza/',
     'restaurants': tuple(
       dict({
         'awards': tuple(
@@ -458,6 +503,19 @@
 # ---
 # name: test_snapshot[standard]
   dict({
+    'location': dict({
+      'area': dict({
+        'code': 'A1302',
+        'name': 'エリア1・エリア1東',
+      }),
+      'code': 'A1302',
+      'kind': <LocationKind.AREA: 'area'>,
+      'name': 'エリア1・エリア1東',
+      'prefecture': <Prefecture.TOKYO: 'tokyo'>,
+      'prefecture_name': '東京都',
+      'station': None,
+      'sub_area': None,
+    }),
     'path': '/tokyo/A1302/rstLst/udon/',
     'restaurants': tuple(
       dict({

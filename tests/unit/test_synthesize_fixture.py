@@ -2,7 +2,8 @@ import pytest
 from selectolax.lexbor import LexborHTMLParser
 from synthesize_fixture import Options, synthesize
 
-from umai_mcp.tabelog.models import Page, SearchResults
+from umai_mcp.tabelog.models import Page, Place, SearchResults
+from umai_mcp.tabelog.parsers.location_page import parse_location_page
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 
 
@@ -156,3 +157,69 @@ def test_pages_without_restaurants_keep_title_and_count(raw: str) -> None:
 
     assert "<title>" in fixture
     assert "トップへ戻る" not in fixture
+
+
+LOCATION_RAW = (
+    "<html lang='ja'><head><title>上野・御徒町・湯島のグルメ | 食べログ</title>"
+    '<link rel="canonical" href="https://tabelog.com/tokyo/A1311/A131101/"></head><body>'
+    '<div id="js-leftnavi-area-balloon" data-x="1">'
+    '<ol class="c-breadcrumbs c-breadcrumbs--mappin">'
+    '<li class="c-breadcrumbs__item"><a href="https://tabelog.com/rstLst/">全国</a></li>'
+    '<li class="c-breadcrumbs__item"><a href="https://tabelog.com/tokyo/">東京都</a></li>'
+    '<li class="c-breadcrumbs__item"><a href="https://tabelog.com/tokyo/A1311/">上野・浅草・日暮里</a></li>'
+    '<li class="c-breadcrumbs__item is-current"><span>上野・御徒町・湯島</span></li></ol>'
+    '<ul><li class="list-balloon__list-item">'
+    '<a href="https://tabelog.com/tokyo/A1311/A131101/R1157/rstLst/">上野駅</a></li>'
+    '<li class="list-balloon__list-item">'
+    '<a href="https://tabelog.com/tokyo/A1311/A131101/R1937/rstLst/">御徒町駅</a></li>'
+    '<li class="list-balloon__sub-list-item">'
+    '<a href="https://tabelog.com/tokyo/P002691/premiseLst/">JR上野駅</a></li>'
+    '<li class="list-balloon__list-item">'
+    '<a href="https://tabelog.com/tokyo/C13106/rstLst/">台東区</a></li></ul></div>'
+    '<div id="rst-13000123">広告</div></body></html>'
+)
+LOCATION_REAL_VALUES = ("上野", "御徒町", "JR", "台東区", "P002691", "C13106", "13000123", "data-x")
+
+
+def test_location_names_are_generated_and_codes_kept() -> None:
+    fixture = synthesize(LOCATION_RAW, Options())
+    result = parse_location_page(
+        Page(path="/tokyo/A1311/A131101/", url="", html=fixture, fetched_via="direct")
+    )
+
+    assert [value for value in LOCATION_REAL_VALUES if value in fixture] == []
+    assert "<title>テストページ | 食べログ</title>" in fixture
+    assert 'id="js-leftnavi-area-balloon"' in fixture
+    assert result.location.area == Place(code="A1311", name="エリア1・エリア1東")
+    assert result.location.name == "地区1・地区1北"
+    assert result.location.prefecture_name == "東京都"
+    assert [(child.code, child.name) for child in result.children] == [
+        ("R1157", "テスト1駅"),
+        ("R1937", "テスト2駅"),
+    ]
+    assert "施設1" in fixture
+    assert "施設2" in fixture
+    assert "全国" in fixture
+
+
+def test_own_location_falls_back_to_view_tabs() -> None:
+    raw = LOCATION_RAW.replace(
+        '<link rel="canonical" href="https://tabelog.com/tokyo/A1311/A131101/">',
+        "",
+    ).replace(
+        "</body>",
+        '<ul><li class="navi-rstlst__tab">'
+        '<a href="https://tabelog.com/tokyo/A1311/A131101/rstLst/">ランキング</a></li></ul></body>',
+    )
+
+    fixture = synthesize(raw, Options())
+
+    assert "地区1・地区1北" in fixture
+
+
+def test_unknown_own_location_gets_a_generic_name() -> None:
+    raw = LOCATION_RAW.replace(
+        '<link rel="canonical" href="https://tabelog.com/tokyo/A1311/A131101/">', ""
+    )
+
+    assert "現在地" in synthesize(raw, Options())

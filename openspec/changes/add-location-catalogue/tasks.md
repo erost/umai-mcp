@@ -2,7 +2,7 @@
 
 ## 1. Research: location page markup
 
-- [ ] 1.1 With `scripts/capture_fixture.py` (solver off), capture into the gitignored `tests/fixtures/raw/` these pages: `/tokyo/`, `/tokyo/A1311/`, `/tokyo/A1311/A131101/`, `/tokyo/A1311/A131101/R1157/` and `/osaka/A2701/`. Also capture one restaurant list page (solver on). Record in design.md, replacing the Open Question:
+- [x] 1.1 With `scripts/capture_fixture.py` (solver off), capture into the gitignored `tests/fixtures/raw/` these pages: `/tokyo/`, `/tokyo/A1311/`, `/tokyo/A1311/A131101/`, `/tokyo/A1311/A131101/R1157/` and `/osaka/A2701/`. Also capture one restaurant list page (solver on). Record in design.md, replacing the Open Question:
   - the breadcrumb selector on location pages and on list pages;
   - the selector of child location links;
   - which page, if any, links the stations of a sub-area.
@@ -11,14 +11,14 @@
 
 ## 2. Models and settings
 
-- [ ] 2.1 Add the Japanese name to every `Prefecture` member, e.g. `TOKYO = "tokyo", "13", "東京都"` (design D1). Verify with a unit test that all 47 names are present, unique and end in 都, 道, 府 or 県.
-- [ ] 2.2 Add `StationCode` (`^R\d{1,6}$`) and `SearchQuery.station`, with the rule that a station needs a sub-area, and add the station segment to `build_search_path` (design D9). Verify with unit tests for the spec's station path, the genre at every location depth, a station without a sub-area, and the malformed `1157` and `R`. Also verify that a station path passes `validate_path`.
-- [ ] 2.3 Add the location models to `models.py`: `LocationKind`, `Location` (kind, code, name, parent chain) and `LocationInput` (a name or codes, never both). Verify with unit tests that name plus codes is rejected and that either one alone is accepted.
-- [ ] 2.4 Add `data_dir`, `catalogue_max_age` and `catalogue_fetch_budget` to `Settings` (design D11), and document them in the README's configuration table. Verify with `test_config.py` cases for the defaults, the env var names and the lower bounds.
+- [x] 2.1 Add the Japanese name to every `Prefecture` member, e.g. `TOKYO = "tokyo", "13", "東京都"` (design D1). Verify with a unit test that all 47 names are present, unique and end in 都, 道, 府 or 県.
+- [x] 2.2 Add `StationCode` (`^R\d{1,6}$`) and `SearchQuery.station`, with the rule that a station needs a sub-area, and add the station segment to `build_search_path` (design D9). Verify with unit tests for the spec's station path, the genre at every location depth, a station without a sub-area, and the malformed `1157` and `R`. Also verify that a station path passes `validate_path`.
+- [x] 2.3 Add the location models to `models.py`: `LocationKind`, `Location` (kind, code, name, parent chain) and `LocationInput` (a name or codes, never both). Verify with unit tests that name plus codes is rejected and that either one alone is accepted.
+- [x] 2.4 Add `data_dir`, `catalogue_max_age` and `catalogue_fetch_budget` to `Settings` (design D11), and document them in the README's configuration table. Verify with `test_config.py` cases for the defaults, the env var names and the lower bounds.
 
 ## 3. Catalogue store
 
-- [ ] 3.1 Add the SQLite store (`tabelog/catalogue_store.py`, design D2):
+- [x] 3.1 Add the SQLite store (`tabelog/catalogue_store.py`, design D2):
   - schema and `user_version`;
   - `:memory:` when `data_dir` is unset;
   - directory creation;
@@ -31,19 +31,19 @@
   - a wrong `user_version` is discarded with a warning;
   - a read-only directory fails;
   - a cascade delete removes the stations under a sub-area.
-- [ ] 3.2 Add `/data/` to `.gitignore` (design Risks). Verify with `git check-ignore data/catalogue.sqlite3`.
+- [x] 3.2 Add `/data/` to `.gitignore` (design Risks). Verify with `git check-ignore data/catalogue.sqlite3`.
 
 ## 4. Location page parser
 
-- [ ] 4.1 Add `parsers/location_page.py` with `parse_location_page(page) -> LocationPage` (breadcrumb chain and children, codes taken from hrefs) and the selectors from task 1, exported as `SELECTORS` (design D4). Verify with unit tests on hand-written minimal HTML:
+- [x] 4.1 Add `parsers/location_page.py` with `parse_location_page(page) -> LocationPage` (breadcrumb chain and children, codes taken from hrefs) and the selectors from task 1, exported as `SELECTORS` (design D4). Verify with unit tests on hand-written minimal HTML:
   - child links one level deeper are kept, and other links are ignored;
   - a sub-area filed under a city area (`A2701` → `A270202`) gets the right parent;
   - names are NFKC-normalised.
-- [ ] 4.2 Add a location-page synthesis step to `scripts/synthesize_fixture.py`, with generated names and codes. Synthesise fixtures for a prefecture, an area and a sub-area page from the task 1 captures into `tests/fixtures/html/`, and add syrupy snapshot tests. Verify:
+- [x] 4.2 Add a location-page synthesis step to `scripts/synthesize_fixture.py`, with generated names and codes. Synthesise fixtures for a prefecture, an area and a sub-area page from the task 1 captures into `tests/fixtures/html/`, and add syrupy snapshot tests. Verify:
   - `test_synthesize_fixture.py` covers the new step;
   - the snapshots pass;
   - `grep` finds none of the captured real names in the committed fixtures.
-- [ ] 4.3 Extend `parse_restaurant_list` to return the page's breadcrumb chain when present (design D5), and add the breadcrumb selector to its `SELECTORS` and to the synthesis step. Verify with an updated snapshot and a unit test on a list page without a breadcrumb.
+- [x] 4.3 Extend `parse_restaurant_list` to return the page's breadcrumb chain when present (design D5), and add the breadcrumb selector to its `SELECTORS` and to the synthesis step. Verify with an updated snapshot and a unit test on a list page without a breadcrumb.
 
 ## 5. Catalogue service
 

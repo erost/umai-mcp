@@ -93,6 +93,9 @@ error.
 | `UMAI_MCP_SOLVER_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
 | `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
+| `UMAI_MCP_DATA_DIR` | unset (`/data` in the image) | Directory for the location catalogue, kept across restarts; unset keeps it in memory |
+| `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location page's list of places stays current before it is fetched again |
+| `UMAI_MCP_CATALOGUE_FETCH_BUDGET` | `5` | Most location pages one name lookup may fetch (about 3 s each) |
 
 When exposing the HTTP transport under another hostname, add it to `UMAI_MCP_ALLOWED_HOSTS`.
 

@@ -1,0 +1,141 @@
+import os
+import sqlite3
+from pathlib import Path
+
+import pytest
+from structlog.testing import capture_logs
+
+from umai_mcp.config import ConfigurationError
+from umai_mcp.tabelog.catalogue_store import (
+    FILE_NAME,
+    SCHEMA_VERSION,
+    CatalogueStore,
+    StoredLocation,
+)
+from umai_mcp.tabelog.models import LocationKind, Prefecture
+
+AREA = StoredLocation(
+    code="A1311",
+    kind=LocationKind.AREA,
+    prefecture=Prefecture.TOKYO,
+    parent="tokyo",
+    name="上野・浅草・日暮里",
+    confirmed_at=100.0,
+)
+SUB_AREA = StoredLocation(
+    code="A131101",
+    kind=LocationKind.SUB_AREA,
+    prefecture=Prefecture.TOKYO,
+    parent="A1311",
+    name="上野・御徒町・湯島",
+    confirmed_at=100.0,
+)
+STATIONS = [
+    StoredLocation(
+        code=code,
+        kind=LocationKind.STATION,
+        prefecture=Prefecture.TOKYO,
+        parent="A131101",
+        name=name,
+        position=position,
+        confirmed_at=100.0,
+    )
+    for position, (code, name) in enumerate([("R1157", "上野駅"), ("R1937", "御徒町駅")])
+]
+
+
+def filled(store: CatalogueStore) -> CatalogueStore:
+    for location in [AREA, SUB_AREA, *STATIONS]:
+        store.upsert(location)
+    store.set_listed("A131101", 100.0)
+    return store
+
+
+def test_in_memory_when_no_data_dir() -> None:
+    store = filled(CatalogueStore.open(None))
+
+    assert store.get("R1157") == STATIONS[0]
+    assert store.children("A131101") == STATIONS
+    assert store.listed_at("A131101") == 100.0
+    assert store.listed_at("A1311") is None
+    assert [location.code for location in store.in_prefecture(Prefecture.TOKYO)] == [
+        "A1311",
+        "A131101",
+        "R1157",
+        "R1937",
+    ]
+    assert store.in_prefecture(Prefecture.OSAKA) == []
+    store.close()
+
+
+def test_entries_survive_close_and_reopen(tmp_path: Path) -> None:
+    data_dir = tmp_path / "nested" / "data"
+    filled(CatalogueStore.open(data_dir)).close()
+
+    store = CatalogueStore.open(data_dir)
+
+    assert (data_dir / FILE_NAME).is_file()
+    assert store.get("A1311") == AREA
+    assert store.listed_at("A131101") == 100.0
+    store.close()
+
+
+def test_upsert_updates_and_keeps_a_known_name() -> None:
+    store = filled(CatalogueStore.open(None))
+
+    store.upsert(SUB_AREA.model_copy(update={"name": None, "confirmed_at": 200.0}))
+    store.set_listed("A131101", 300.0)
+
+    assert store.get("A131101") == SUB_AREA.model_copy(update={"confirmed_at": 200.0})
+    assert store.listed_at("A131101") == 300.0
+
+
+def test_delete_cascades_to_descendants_and_their_listings() -> None:
+    store = filled(CatalogueStore.open(None))
+
+    removed = store.delete("A1311")
+
+    assert removed[0] == "A1311"
+    assert sorted(removed) == ["A1311", "A131101", "R1157", "R1937"]
+    assert store.get("R1157") is None
+    assert store.listed_at("A131101") is None
+    assert store.delete("A9999") == ["A9999"]
+
+
+def test_a_foreign_format_version_is_discarded_with_a_warning(tmp_path: Path) -> None:
+    filled(CatalogueStore.open(tmp_path)).close()
+    with sqlite3.connect(tmp_path / FILE_NAME) as connection:
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    connection.close()
+
+    with capture_logs() as logs:
+        store = CatalogueStore.open(tmp_path)
+
+    assert store.get("A1311") is None
+    assert [entry["event"] for entry in logs] == ["catalogue.discarded"]
+    assert logs[0]["log_level"] == "warning"
+    store.close()
+
+
+def test_a_file_that_is_not_a_database_is_discarded(tmp_path: Path) -> None:
+    (tmp_path / FILE_NAME).write_bytes(b"not a database" * 100)
+
+    with capture_logs() as logs:
+        store = CatalogueStore.open(tmp_path)
+
+    store.upsert(AREA)
+    assert store.get("A1311") == AREA
+    assert logs[0]["found_version"] == -1
+    store.close()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+def test_unwritable_data_dir_is_a_configuration_error(tmp_path: Path) -> None:
+    tmp_path.chmod(0o500)
+    try:
+        with pytest.raises(ConfigurationError, match="UMAI_MCP_DATA_DIR"):
+            CatalogueStore.open(tmp_path / "data")
+        with pytest.raises(ConfigurationError, match="UMAI_MCP_DATA_DIR"):
+            CatalogueStore.open(tmp_path)
+    finally:
+        tmp_path.chmod(0o700)

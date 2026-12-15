@@ -48,7 +48,7 @@ def _reason(error: ValidationError) -> str:
 
 def build_search_path(query: SearchQuery) -> str:
     """Return the list path the site itself links to, e.g. `/tokyo/A1302/rstLst/udon/`."""
-    segments = [query.prefecture.value, query.area, query.sub_area, "rstLst"]
+    segments = [query.prefecture.value, query.area, query.sub_area, query.station, "rstLst"]
     if query.genre is not None:
         segments.append(query.genre.value)
     path = "/" + "/".join(segment for segment in segments if segment is not None) + "/"
