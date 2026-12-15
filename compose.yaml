@@ -11,4 +11,9 @@ services:
       UMAI_MCP_TRANSPORT: streamable-http
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - umai-mcp-data:/data  # the location catalogue, kept across re-creation
     restart: unless-stopped
+
+volumes:
+  umai-mcp-data:

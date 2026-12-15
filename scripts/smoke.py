@@ -24,22 +24,25 @@ STDIO_SECONDS = 60
 STOP_SECONDS = 5
 SIGKILL_EXIT = 137
 NAME_PREFIX = f"umai-mcp-smoke-{os.getpid()}"
+EXPECTED_TOOLS = ["find_locations", "search_restaurants"]
+CATALOGUE = "/data/catalogue.sqlite3"
 
 
 class SmokeError(Exception):
-    """The image did not behave like a healthy, tool-less umai-mcp server."""
+    """The image did not behave like a healthy umai-mcp server."""
 
 
 async def check_server(target: str | StdioServerParameters, transport: str) -> None:
-    """Connect, then require the expected server name and an empty tool list."""
+    """Connect, then require the expected server name and tools."""
     async with Client(target) as client:
         info = client.server_info
         tools = (await client.list_tools()).tools
     if info is None or info.name != SERVER_NAME:
         msg = f"{transport}: unexpected server info {info!r}"
         raise SmokeError(msg)
-    if tools:
-        msg = f"{transport}: expected no tools, got {[t.name for t in tools]}"
+    names = sorted(tool.name for tool in tools)
+    if names != EXPECTED_TOOLS:
+        msg = f"{transport}: expected tools {EXPECTED_TOOLS}, got {names}"
         raise SmokeError(msg)
     print(f"ok  {transport:<16} {info.name} {info.version}")
 
@@ -73,10 +76,23 @@ def remove(name: str, *, show_logs: bool) -> None:
 
 
 async def smoke_http() -> None:
-    """Run the image's default transport (Streamable HTTP) and connect over HTTP."""
+    """Run the image's default transport (Streamable HTTP) and connect over HTTP.
+
+    A temporary volume on /data must receive the location catalogue at startup.
+    """
     name = f"{NAME_PREFIX}-http"
+    volume = docker("volume", "create", f"{NAME_PREFIX}-data")
     # No --rm: if the server dies, its logs must still be readable.
-    docker("run", "--detach", *run_args(name), "--publish", "127.0.0.1::8000", IMAGE)
+    docker(
+        "run",
+        "--detach",
+        *run_args(name),
+        "--publish",
+        "127.0.0.1::8000",
+        "--volume",
+        f"{volume}:/data",
+        IMAGE,
+    )
     ok = False
     try:
         address = docker("port", name, "8000/tcp").splitlines()[0]
@@ -93,6 +109,8 @@ async def smoke_http() -> None:
                     last_error = error
                     await anyio.sleep(0.5)
                 else:
+                    docker("exec", name, "test", "-s", CATALOGUE)
+                    print(f"ok  {'data volume':<16} {CATALOGUE} written")
                     ok = True
                     return
         msg = (
@@ -102,6 +120,7 @@ async def smoke_http() -> None:
         raise SmokeError(msg)
     finally:
         remove(name, show_logs=not ok)
+        docker("volume", "rm", "--force", volume, check=False)
 
 
 async def smoke_stdio() -> None:

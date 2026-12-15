@@ -6,7 +6,33 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 > Not affiliated with, endorsed by or sponsored by Kakaku.com, Inc. or Tabelog.
 > 食べログ and Tabelog are trademarks of Kakaku.com, Inc.
 
-> Early stage: the server runs but exposes no tools yet.
+> Early stage: two tools so far, a restaurant search and a location lookup.
+
+## Tools
+
+- **`search_restaurants`**: restaurants in a prefecture, optionally narrowed to a place and a
+  genre, sorted like the site's own lists; returns the first page (up to 20) and the total.
+  The place is a Japanese name or codes from `find_locations`. Your MCP client translates
+  romaji: "yakitori around Ebisu station" becomes `prefecture=tokyo`, `location=恵比寿駅`,
+  `genre=yakitori`, and the server searches `/tokyo/A1303/A130302/R1528/rstLst/yakitori/`.
+- **`find_locations`**: looks a place up by its Japanese name, or lists the areas of a
+  prefecture, the sub-areas of an area or the stations of a sub-area.
+
+### The location catalogue
+
+tabelog.com places restaurants in a tree: prefecture → area (`A1303`, 渋谷・恵比寿・代官山) →
+sub-area (`A130302`, 恵比寿) → station (`R1528`, 恵比寿駅). Only the 47 prefectures ship with the
+server. Everything below them is learnt at runtime from the location pages a lookup fetches and
+from the result pages searches fetch anyway, and kept in a small SQLite catalogue
+(`catalogue.sqlite3` in `UMAI_MCP_DATA_DIR`). That data is tabelog.com's: it stays on your
+machine and is never committed to this repository or shipped in the image.
+
+- The first lookup of a place costs a few location page requests (恵比寿駅 from an empty
+  catalogue: 3 requests, about 7 s). Later lookups in the same area cost none.
+- A place's list of areas, sub-areas or stations is re-checked after 30 days
+  (`UMAI_MCP_CATALOGUE_MAX_AGE`), the next time a lookup needs it.
+- A place tabelog.com answers "not found" for is removed. An area and sub-area that the
+  catalogue knows don't belong together fail without a request.
 
 ## Scope and fair use
 
@@ -19,7 +45,8 @@ themselves through their own MCP client.
   commercial service.
 - **On demand only.** Pages are fetched only when a tool call needs them; there is no crawling and
   no background fetching. Fetched pages are cached in memory (`UMAI_MCP_CACHE_TTL`, 10 minutes by
-  default) and are gone when the server stops.
+  default) and are gone when the server stops. Only the location catalogue (place names and codes,
+  no restaurant data) is kept on disk, in your own data directory.
 - **robots.txt.** The server never fetches paths that tabelog.com's
   [robots.txt](https://tabelog.com/robots.txt) disallows for all user agents. The rules are built
   in (last checked 2026-12-11) and updated when the site changes them.
@@ -47,7 +74,7 @@ Released images are published to GHCR from version tags (`X.Y.Z` and `X.Y`; ther
 Streamable HTTP (the image default) on `http://localhost:8000/mcp`:
 
 ```sh
-docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/erost/umai-mcp:0.1.0
+docker run --rm -p 127.0.0.1:8000:8000 -v umai-mcp-data:/data ghcr.io/erost/umai-mcp:0.1.0
 ```
 
 stdio, for MCP clients that launch the server themselves:
@@ -57,15 +84,22 @@ stdio, for MCP clients that launch the server themselves:
   "mcpServers": {
     "umai": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "-e", "UMAI_MCP_TRANSPORT=stdio", "ghcr.io/erost/umai-mcp:0.1.0"]
+      "args": [
+        "run", "-i", "--rm", "-e", "UMAI_MCP_TRANSPORT=stdio",
+        "-v", "umai-mcp-data:/data", "ghcr.io/erost/umai-mcp:0.1.0"
+      ]
     }
   }
 }
 ```
 
+The named volume `umai-mcp-data` keeps the location catalogue across runs. Without it, the
+catalogue lives in the container and is lost with it, so place lookups start over.
+
 ### Docker compose
 
-[`compose.yaml`](compose.yaml) runs the server over Streamable HTTP on `http://localhost:8000/mcp`:
+[`compose.yaml`](compose.yaml) runs the server over Streamable HTTP on `http://localhost:8000/mcp`,
+with the catalogue on the named volume `umai-mcp-data`:
 
 ```sh
 docker compose up -d
@@ -116,7 +150,8 @@ mise run test -m live    # opt-in: real requests to tabelog.com (see tests/live/
 ```
 
 Parser fixtures in `tests/fixtures/html/` are synthetic: they keep the structure the
-parser reads from a real page, with generated names, ids and numbers. `capture_fixture.py`
+parser reads from a real page, with generated names, ids and numbers. Location codes
+(`A1311`, `R1157`) are kept, location names are generated. `capture_fixture.py`
 saves the real page to the gitignored `tests/fixtures/raw/` and synthesizes the fixture from
 it; list pages are challenged, so capturing needs a solver configured, e.g.
 after tabelog.com changes its markup:

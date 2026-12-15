@@ -39,16 +39,22 @@ src/umai_mcp/
   __main__.py   entry point (transport from settings)
   config.py     Settings
   log.py        logging setup
+  app.py        AppContext: what the lifespan shares with tools (client, catalogue)
   server.py     builds the MCPServer, registers tools
   tools/        MCP tool adapters (thin)
+    search.py     search_restaurants
+    locations.py  find_locations
   tabelog/
     client.py   the only module that does network I/O (TabelogClient)
     errors.py   typed errors (TabelogError and subclasses): fetch, query, parse
-    models.py   pydantic domain models (Page, SearchQuery, SearchResults, ...)
-    search.py   restaurant search: query -> list path -> results (no I/O of its own)
+    models.py   pydantic domain models (Page, SearchQuery, Location, SearchResults, ...)
+    search.py   restaurant search: query -> list path -> results, with the catalogue (run_search)
+    catalogue.py        LocationCatalogue: learns, keeps and resolves locations (fetches via the client)
+    catalogue_store.py  SQLite storage of the catalogue in UMAI_MCP_DATA_DIR (or in memory)
     text.py     text normalisation
     parsers/    pure functions: HTML -> models, no I/O
       restaurant_list.py   list page (`…/rstLst/…`) -> SearchResults
+      location_page.py     location page (prefecture, area, sub-area) -> LocationPage
 tests/
   unit/         fast, offline (the default run)
   fixtures/html synthetic pages (real structure, generated values)
@@ -62,6 +68,7 @@ compose.yaml    the server over Streamable HTTP
 - Dependencies point one way: `tools → tabelog`. Nothing in `tabelog/` imports from `tools/` or `server.py`.
 - Every parser ships with an HTML fixture in `tests/fixtures/html/` and a syrupy snapshot test. Fixtures are synthetic: capture with `scripts/capture_fixture.py`, which keeps the real page in the gitignored `tests/fixtures/raw/` and writes a fixture with only what the parser reads and generated names, ids and numbers (`scripts/synthesize_fixture.py`). Never commit a real tabelog.com page, and never save fixtures from a browser. A new parser exports its selectors as `SELECTORS` and gets a synthesis step in `synthesize_fixture.py`.
 - Never write to stdout: with the stdio transport it carries the JSON-RPC stream.
+- Only the 47 prefectures are in code. Areas, sub-areas and stations are tabelog.com's data: they are learnt at runtime into the catalogue and never committed, as data files or in fixtures (fixtures keep location codes but generate names).
 
 ## Commands
 
