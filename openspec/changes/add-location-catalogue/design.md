@@ -31,7 +31,7 @@ Decisions the user made for this change:
 
 **Non-Goals:**
 - Crawling a whole prefecture or the whole country, eagerly or in the background.
-- Romaji or kana-reading matching inside the server.
+- Romaji or kana-reading matching inside the server, and aliases of any kind. The MCP client translates names. Aliases and known romaji spellings will be considered once real-world usage shows where translation misses.
 - Sharing one catalogue between several server processes at the same time. SQLite tolerates it, but it is not designed for or tested.
 - Genre catalogue, pagination, `lunch` mode, `cond` and budget filters.
 
@@ -94,11 +94,19 @@ Codes come from hrefs and never from text. `SELECTORS` are exported, and `synthe
 
 ### D6. Name resolution: catalogue first, then best-first descent with a budget
 
+Names are stored in Japanese only, as the site writes them, after `normalize_text`. Nothing else is stored: no readings, romaji or aliases (see Non-Goals).
+
 1. Normalise the query with `normalize_text`. If it ends in 駅, the stem without 駅 is also used, and stations are preferred.
 2. Match the prefecture's known locations, ranking exact matches first, then prefix, then substring, with the kind preference as a tie-breaker. A hit returns with no request.
 3. Otherwise, descend. The frontier starts with the prefecture. Each step expands the best frontier node whose listing is missing or stale by fetching its page (D4). Expanding costs one request; a fresh listing costs none. A node ranks higher when one of its name's `・`-separated parts overlaps the stem: 「恵比寿・代官山」 matches 恵比寿. Ties keep page order. After every expansion, step 2 runs again. The search stops at a match or when the budget (`catalogue_fetch_budget`, default 5) is spent. It then returns `incomplete=True`.
 
 For 恵比寿駅 in a cold catalogue, this is `/tokyo/` → the area whose name has 恵比寿 → its 恵比寿 sub-area → the station, which is 3 to 4 requests or about 9 to 12 s. Repeat lookups cost nothing.
+
+Matching is a substring scan (`instr` on `name`, filtered by prefecture). There is no full-text index. A prefecture holds at most a few thousand rows, so the scan takes well under a millisecond.
+
+*Alternative:* SQLite FTS5. Rejected:
+- The default tokenizer splits on spaces, and Japanese has none.
+- The `trigram` tokenizer needs queries of 3 or more characters. Checked on SQLite 3.53.1: `MATCH '上野'` finds nothing, while a substring scan finds 上野駅 and 上野・御徒町・湯島. Many place names are 2 characters long (上野, 渋谷, 新宿).
 
 *Alternative:* a tabelog.com suggest or autocomplete endpoint. Not used: it is undocumented and unverified, and it may be challenged. It could replace step 3 later without changing the specs.
 
