@@ -103,5 +103,5 @@ The server SHALL offer an MCP tool `search_restaurants` with a prefecture, a loc
 - **THEN** the result holds the status, the criteria, the total count, the restaurants of the first page, and the location searched: station `R1157` 上野駅 in sub-area `A131101` and area `A1311`
 
 #### Scenario: Tool error
-- **WHEN** `search_restaurants` is called with genre `pizza/2`
-- **THEN** the tool call returns an error whose text is `{"error": "invalid_query", "fields": ["genre"]}`
+- **WHEN** `search_restaurants` is called with genre `pizza/2`, which is not a genre slug
+- **THEN** no request is sent, and the tool call returns an error whose text is `{"error": "invalid_query", "fields": ["genre"]}`
