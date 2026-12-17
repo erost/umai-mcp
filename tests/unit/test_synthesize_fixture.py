@@ -202,6 +202,27 @@ def test_location_names_are_generated_and_codes_kept() -> None:
     assert "全国" in fixture
 
 
+def test_top_page_keeps_restaurants_and_location() -> None:
+    """A location's top page lists restaurants and carries the location markup."""
+    raw = LOCATION_RAW.replace(
+        '<div id="rst-13000123">広告</div>',
+        '<div class="list-controll"><div class="c-page-count">1~2 件を表示 / 全 2 件</div></div>'
+        f'<div class="js-rstlist-info">{item("13000123", "上野の焼鳥")}'
+        f"{item('13000456', '御徒町の焼鳥')}</div>",
+    )
+
+    fixture = synthesize(raw, Options())
+    page = Page(path="/tokyo/A1311/A131101/", url="", html=fixture, fetched_via="direct")
+    results = parse_restaurant_list(page)
+    location = parse_location_page(page)
+
+    assert [value for value in (*LOCATION_REAL_VALUES, "焼鳥") if value in fixture] == []
+    assert [r.name for r in results.restaurants] == ["Restaurant 1", "Restaurant 2"]
+    assert results.location is not None
+    assert results.location.name == "地区1・地区1北"
+    assert [child.code for child in location.children] == ["R1157", "R1937"]
+
+
 def test_own_location_falls_back_to_view_tabs() -> None:
     raw = LOCATION_RAW.replace(
         '<link rel="canonical" href="https://tabelog.com/tokyo/A1311/A131101/">',
