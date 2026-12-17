@@ -48,7 +48,7 @@ async def test_ueno_station_resolves_from_an_empty_catalogue() -> None:
     assert resolution.fetched <= settings.catalogue_fetch_budget
 
 
-@pytest.mark.skipif(not ENV.get("solver_mode"), reason="list pages need a solver")
+@pytest.mark.skipif(ENV.get("solver_mode", "off") == "off", reason="list pages need a solver")
 async def test_yakitori_around_ueno_station() -> None:
     settings = Settings.model_validate(ENV)
     store = CatalogueStore.open(None)
@@ -65,6 +65,7 @@ async def test_yakitori_around_ueno_station() -> None:
     store.close()
 
     assert outcome.path == "/tokyo/A1311/A131101/R1157/rstLst/yakitori/"
+    assert outcome.status == "complete"
     assert outcome.total > 0
     assert outcome.restaurants
     assert outcome.location.name == "上野駅"

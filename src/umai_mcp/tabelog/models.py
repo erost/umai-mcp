@@ -160,6 +160,36 @@ type SubAreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{6}$")]
 type StationCode = Annotated[str, StringConstraints(pattern=r"^R\d{1,6}$")]
 
 
+class SearchStatus(StrEnum):
+    """Whether a search applied every criterion it was asked for."""
+
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+
+
+class SearchCriteria(BaseModel):
+    """The genre and sort order a search asked for, or a fetched page reflects."""
+
+    model_config = ConfigDict(frozen=True)
+
+    genre: Genre | None = None
+    sort: Sort = Sort.STANDARD
+
+
+class CriteriaComparison(BaseModel):
+    """The criteria a search asked for, next to those its results reflect."""
+
+    model_config = ConfigDict(frozen=True)
+
+    requested: SearchCriteria
+    applied: SearchCriteria
+
+    @property
+    def status(self) -> SearchStatus:
+        """`complete` when every requested criterion was applied, `partial` otherwise."""
+        return SearchStatus.COMPLETE if self.applied == self.requested else SearchStatus.PARTIAL
+
+
 class LocationKind(StrEnum):
     """The levels of tabelog.com's location tree, from the top."""
 
