@@ -12,6 +12,7 @@ from umai_mcp.tabelog.catalogue_store import (
     SCHEMA_VERSION,
     CatalogueStore,
     StoredLocation,
+    SuggestedPlace,
 )
 from umai_mcp.tabelog.models import LocationKind, Prefecture
 
@@ -143,3 +144,66 @@ def test_unwritable_data_dir_is_a_configuration_error(tmp_path: Path) -> None:
             CatalogueStore.open(tmp_path)
     finally:
         tmp_path.chmod(0o700)
+
+
+# --- name resolution cache ----------------------------------------------------------
+
+TOWNS = [
+    SuggestedPlace(type="Town", id="90001", name="町1(東京都 区1)"),
+    SuggestedPlace(type="Town", id="90004", name="町1（東京都 区2）"),
+    SuggestedPlace(type="RailroadStation", id="9006", name="町1駅"),
+]
+
+
+@pytest.mark.parametrize("on_disk", [False, True], ids=["memory", "file"])
+def test_suggestions_round_trip_in_order(tmp_path: Path, *, on_disk: bool) -> None:
+    store = CatalogueStore.open(tmp_path if on_disk else None)
+    store.set_suggestions("町1", TOWNS, at=100.0)
+
+    stored = store.suggestions("町1")
+
+    assert stored is not None
+    places, fetched_at = stored
+    assert [(p.type, p.id, p.name, p.path) for p in places] == [
+        (p.type, p.id, p.name, None) for p in TOWNS
+    ]
+    assert fetched_at == 100.0
+    assert store.suggestions("町2") is None
+    store.close()
+
+
+def test_places_are_found_by_normalised_full_name(store: CatalogueStore) -> None:
+    store.set_suggestions("町1", TOWNS, at=100.0)
+
+    # Stored under its NFKC form: full-width brackets become half-width.
+    [place] = store.places_named("町1(東京都 区2)")
+
+    assert (place.id, place.name) == ("90004", "町1（東京都 区2）")
+    assert store.places_named("町1") == []
+
+
+def test_a_path_is_kept_when_the_place_is_suggested_again(store: CatalogueStore) -> None:
+    store.set_suggestions("町1", TOWNS, at=100.0)
+    store.set_path(TOWNS[0], "/tokyo/C13114/C36655/", at=200.0)
+    store.set_suggestions("町1(東京都 区1)", TOWNS[:1], at=300.0)
+
+    [place] = store.places_named("町1(東京都 区1)")
+
+    assert (place.path, place.learnt_at) == ("/tokyo/C13114/C36655/", 200.0)
+    stored = store.suggestions("町1(東京都 区1)")
+    assert stored is not None
+    assert stored[1] == 300.0
+
+
+def test_a_current_file_without_the_resolver_tables_gains_them(tmp_path: Path) -> None:
+    CatalogueStore.open(tmp_path).close()
+    with sqlite3.connect(tmp_path / FILE_NAME) as db:  # as written before this change
+        db.execute("DROP TABLE suggestions")
+        db.execute("DROP TABLE places")
+    db.close()
+
+    store = CatalogueStore.open(tmp_path)
+    store.set_suggestions("町1", TOWNS, at=100.0)
+
+    assert store.suggestions("町1") is not None
+    store.close()

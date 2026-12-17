@@ -1,0 +1,252 @@
+{
+  "_comment": "Synthetic answers of /web-api/v1/search-suggestions/area, keyed by scenario. Real shapes (types, typeId strings, coordinates, qualifiers, bracket widths); generated names and ids. Never a real answer.",
+  "station": {
+    "suggestResult": [
+      {
+        "name": "テスト1駅",
+        "type": "RailroadStation",
+        "typeId": "9001",
+        "latitude": 35.1,
+        "longitude": 139.1
+      }
+    ]
+  },
+  "nothing": {
+    "suggestResult": []
+  },
+  "same_station_in_prefectures": {
+    "suggestResult": [
+      {
+        "name": "テスト2駅（東京都）",
+        "type": "RailroadStation",
+        "typeId": "9002",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト2駅（広島県）",
+        "type": "RailroadStation",
+        "typeId": "9003",
+        "latitude": 34.5,
+        "longitude": 133.2
+      },
+      {
+        "name": "テスト2駅（徳島県）",
+        "type": "RailroadStation",
+        "typeId": "9004",
+        "latitude": 34.0,
+        "longitude": 134.3
+      },
+      {
+        "name": "テスト2本町駅",
+        "type": "RailroadStation",
+        "typeId": "9005",
+        "latitude": 35.1,
+        "longitude": 139.1
+      }
+    ]
+  },
+  "city_and_towns": {
+    "suggestResult": [
+      {
+        "name": "町1駅",
+        "type": "RailroadStation",
+        "typeId": "9006",
+        "latitude": 34.6,
+        "longitude": 135.5
+      },
+      {
+        "name": "町1(東京都 区1)",
+        "type": "Town",
+        "typeId": "90001",
+        "latitude": 0,
+        "longitude": 0
+      },
+      {
+        "name": "町1(東京都 市1)",
+        "type": "Town",
+        "typeId": "90002",
+        "latitude": 0,
+        "longitude": 0
+      },
+      {
+        "name": "町1(東京都 市2)",
+        "type": "Town",
+        "typeId": "90003",
+        "latitude": 0,
+        "longitude": 0
+      },
+      {
+        "name": "町1(東京都 区2)",
+        "type": "Town",
+        "typeId": "90004",
+        "latitude": 0,
+        "longitude": 0
+      },
+      {
+        "name": "町1五丁目駅",
+        "type": "RailroadStation",
+        "typeId": "9007",
+        "latitude": 33.8,
+        "longitude": 132.7
+      }
+    ]
+  },
+  "ward": {
+    "suggestResult": [
+      {
+        "name": "区2",
+        "type": "AddressMaster",
+        "typeId": "13999",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "区2本町(東京都 区2)",
+        "type": "Town",
+        "typeId": "90005",
+        "latitude": 0,
+        "longitude": 0
+      }
+    ]
+  },
+  "kinds": {
+    "suggestResult": [
+      {
+        "name": "町2",
+        "type": "Area2",
+        "typeId": "A349999",
+        "latitude": 34.4,
+        "longitude": 132.5
+      },
+      {
+        "name": "町2",
+        "type": "AddressMaster",
+        "typeId": "34999",
+        "latitude": 34.4,
+        "longitude": 132.5
+      },
+      {
+        "name": "町2(広島県 市3)",
+        "type": "Town",
+        "typeId": "90006",
+        "latitude": 0,
+        "longitude": 0
+      },
+      {
+        "name": "町2(東京都 市4)",
+        "type": "Town",
+        "typeId": "90007",
+        "latitude": 0,
+        "longitude": 0
+      },
+      {
+        "name": "町2（大阪府 市5）",
+        "type": "Town",
+        "typeId": "90008",
+        "latitude": 0,
+        "longitude": 0
+      },
+      {
+        "name": "町2公園",
+        "type": "Landmark",
+        "typeId": "77001",
+        "latitude": 34.4,
+        "longitude": 132.5
+      }
+    ]
+  },
+  "two_lines": {
+    "suggestResult": [
+      {
+        "name": "テスト3駅（ＴＸ線）",
+        "type": "RailroadStation",
+        "typeId": "9008",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト3駅（東武・都営・メトロ）",
+        "type": "RailroadStation",
+        "typeId": "9009",
+        "latitude": 35.1,
+        "longitude": 139.1
+      }
+    ]
+  },
+  "no_exact": {
+    "suggestResult": [
+      {
+        "name": "テスト4駅",
+        "type": "RailroadStation",
+        "typeId": "9011",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト4公園",
+        "type": "Landmark",
+        "typeId": "77002",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト4・テスト4東",
+        "type": "Area1",
+        "typeId": "A1399",
+        "latitude": 35.1,
+        "longitude": 139.1
+      }
+    ]
+  },
+  "many": {
+    "suggestResult": [
+      {
+        "name": "テスト5駅（線1）",
+        "type": "RailroadStation",
+        "typeId": "9101",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト5駅（線2）",
+        "type": "RailroadStation",
+        "typeId": "9102",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト5駅（線3）",
+        "type": "RailroadStation",
+        "typeId": "9103",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト5駅（線4）",
+        "type": "RailroadStation",
+        "typeId": "9104",
+        "latitude": 35.1,
+        "longitude": 139.1
+      },
+      {
+        "name": "テスト5駅（線5）",
+        "type": "RailroadStation",
+        "typeId": "9105",
+        "latitude": 35.1,
+        "longitude": 139.1
+      }
+    ]
+  },
+  "prefecture": {
+    "suggestResult": [
+      {
+        "name": "東京都",
+        "type": "Prefecture",
+        "typeId": "13",
+        "latitude": 35.1,
+        "longitude": 139.1
+      }
+    ]
+  }
+}
