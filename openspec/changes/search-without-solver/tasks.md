@@ -43,17 +43,17 @@
   - the listed tool's output schema contains `status` and `criteria`;
   - a call with the solver off and genre `yakitori` returns `status: "partial"`.
 
-## 6. Docs and compose
+## 6. Docs
 
 - [x] 6.1 Update the README (design D8):
-  - in "Cloudflare challenges", what works without a solver (every location, default order; genre and sort give partial results) and how to enable one;
+  - in "Cloudflare challenges", what works without a solver (every location, default order; genre and sort give partial results);
   - the `status`/`criteria` reply fields;
   - the error codes.
 
-  Verify that the README mentions each point, with an example reply.
-- [x] 6.2 Add an opt-in `solver` profile to `compose.yaml`, with a FlareSolverr-compatible image pinned to an exact tag. The `umai-mcp` service reads `UMAI_MCP_SOLVER_MODE` and `UMAI_MCP_SOLVER_URL` from variables that default to off. Document `docker compose --profile solver up -d` in the README (design D8). Verify:
-  - `mise run compose:config` passes, with and without the profile;
-  - the plain `docker compose config` has no solver service.
+  Verify that the README mentions each point, with an example reply, and names no solver product.
+- [x] 6.2 Keep `compose.yaml` and the docs free of any solver product or recipe for running one (design D8). Verify:
+  - `compose.yaml` is unchanged from `main`, and `mise run compose:config` passes;
+  - no file outside `openspec/changes/archive/` gains a mention of a solver product.
 
 ## 7. Integration
 

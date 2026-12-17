@@ -107,17 +107,6 @@ docker compose up -d
 IMAGE=umai-mcp:dev docker compose up -d   # with a local `mise run docker:build`
 ```
 
-The opt-in `solver` profile adds a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr)
-container, reachable only by the server (read [Cloudflare challenges](#cloudflare-challenges) first):
-
-```sh
-UMAI_MCP_SOLVER_MODE=solve UMAI_MCP_SOLVER_URL=http://solver:8191 \
-  docker compose --profile solver up -d
-```
-
-The two variables can also go in a `.env` file next to `compose.yaml`. Without them the solver
-container may run, but the server doesn't use it.
-
 ### Cloudflare challenges
 
 tabelog.com is behind Cloudflare, which answers some pages with a bot challenge instead of the
@@ -125,20 +114,15 @@ page: today every result list with a genre or a sort order (`…/rstLst/…`). A
 (`/tokyo/A1303/A130302/R1528/` for 恵比寿駅) loads without a challenge and lists the place's
 restaurants in the default order.
 
-So, **without a solver** (the default):
+So, by default:
 
 - every search by place works, at every depth (prefecture, area, sub-area, station), in the
   default order;
 - a search with a genre or a sort order returns the place's restaurants in the default order
   instead, marked `partial`. The server never fetches the challenged list.
 
-**With a solver** (`UMAI_MCP_SOLVER_MODE=solve` and `UMAI_MCP_SOLVER_URL`), a search with a genre
-or a sort order fetches the list through the solver. If the solver fails, or is challenged
-again, the search falls back to the place's own page, also marked `partial`.
-
-At startup with no solver, the server logs a `solver.off` warning. Each search that falls back
-logs `search.degraded` with the cause (`solver_off`, `solver_failed` or `still_challenged`).
-The reply itself never mentions the solver or Cloudflare.
+The server logs a warning at startup about this, and one for each search served without its
+genre or sort order (`search.degraded`).
 
 #### What a search returns
 
