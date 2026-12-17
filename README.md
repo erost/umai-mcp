@@ -14,7 +14,8 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
   genre, sorted like the site's own lists; returns the first page (up to 20) and the total.
   The place is a Japanese name or codes from `find_locations`. Your MCP client translates
   romaji: "yakitori around Ebisu station" becomes `prefecture=tokyo`, `location=恵比寿駅`,
-  `genre=yakitori`, and the server searches `/tokyo/A1303/A130302/R1528/rstLst/yakitori/`.
+  `genre=yakitori`, and the server searches `/tokyo/A1303/A130302/R1528/rstLst/yakitori/`
+  (or, without a solver, 恵比寿駅's own page: see [Cloudflare challenges](#cloudflare-challenges)).
 - **`find_locations`**: looks a place up by its Japanese name, or lists the areas of a
   prefecture, the sub-areas of an area or the stations of a sub-area.
 
@@ -106,11 +107,75 @@ docker compose up -d
 IMAGE=umai-mcp:dev docker compose up -d   # with a local `mise run docker:build`
 ```
 
+The opt-in `solver` profile adds a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr)
+container, reachable only by the server (read [Cloudflare challenges](#cloudflare-challenges) first):
+
+```sh
+UMAI_MCP_SOLVER_MODE=solve UMAI_MCP_SOLVER_URL=http://solver:8191 \
+  docker compose --profile solver up -d
+```
+
+The two variables can also go in a `.env` file next to `compose.yaml`. Without them the solver
+container may run, but the server doesn't use it.
+
 ### Cloudflare challenges
 
-tabelog.com is behind Cloudflare, which answers some pages (restaurant pages, reviews) with a bot
-challenge instead of the page. Those fetches fail with a clear "blocked by a Cloudflare challenge"
-error.
+tabelog.com is behind Cloudflare, which answers some pages with a bot challenge instead of the
+page: today every result list with a genre or a sort order (`…/rstLst/…`). A location's own page
+(`/tokyo/A1303/A130302/R1528/` for 恵比寿駅) loads without a challenge and lists the place's
+restaurants in the default order.
+
+So, **without a solver** (the default):
+
+- every search by place works, at every depth (prefecture, area, sub-area, station), in the
+  default order;
+- a search with a genre or a sort order returns the place's restaurants in the default order
+  instead, marked `partial`. The server never fetches the challenged list.
+
+**With a solver** (`UMAI_MCP_SOLVER_MODE=solve` and `UMAI_MCP_SOLVER_URL`), a search with a genre
+or a sort order fetches the list through the solver. If the solver fails, or is challenged
+again, the search falls back to the place's own page, also marked `partial`.
+
+At startup with no solver, the server logs a `solver.off` warning. Each search that falls back
+logs `search.degraded` with the cause (`solver_off`, `solver_failed` or `still_challenged`).
+The reply itself never mentions the solver or Cloudflare.
+
+#### What a search returns
+
+Every reply has `status` and `criteria`: what was asked for, and what the results reflect. Yakitori
+around 恵比寿駅, ranked, with no solver:
+
+```json
+{
+  "status": "partial",
+  "criteria": {
+    "requested": {"genre": "yakitori", "sort": "ranking"},
+    "applied": {"genre": null, "sort": "standard"}
+  },
+  "path": "/tokyo/A1303/A130302/R1528/",
+  "location": {"kind": "station", "code": "R1528", "name": "恵比寿駅", "...": "..."},
+  "total": 1500,
+  "restaurants": [{"id": "13000001", "name": "Restaurant 1", "rating": 3.52, "...": "..."}]
+}
+```
+
+`total` and `restaurants` are then those of the place in general, not of yakitori places. With
+everything applied, `status` is `complete` and `applied` equals `requested`.
+
+#### Errors
+
+A search that fails returns an error whose text starts with a code, then a short message with
+no URLs, status codes or internals (those go to the server log as `search.failed`):
+
+| Code | When |
+|---|---|
+| `location_not_found` | tabelog.com has no such place, or no place has that name |
+| `invalid_query` | an argument is not valid: unknown prefecture, genre or sort; malformed or mismatched codes |
+| `tabelog_unreachable` | tabelog.com can't be reached (network) |
+| `tabelog_unavailable` | tabelog.com answers with an error, or a page the server can't read |
+| `tabelog_blocked` | even the place's own page is challenged, and can't be solved |
+
+For example: `location_not_found: no such page on tabelog.com.`
 
 ### Configuration
 
@@ -122,7 +187,7 @@ error.
 | `UMAI_MCP_ALLOWED_ORIGINS` | `["http://localhost:*",...]` | JSON list of accepted `Origin` headers |
 | `UMAI_MCP_LOG_LEVEL` | `INFO` | |
 | `UMAI_MCP_LOG_FORMAT` | `auto` | `auto`, `json` or `console` (logs go to stderr) |
-| `UMAI_MCP_SOLVER_MODE` | `off` | On a challenge: `off` fails the fetch; `solve` retries it through the solver; `reuse` also replays the solver's cookies on later requests (currently no benefit on tabelog.com: prefer `solve`) |
+| `UMAI_MCP_SOLVER_MODE` | `off` | On a challenge: `off` fails the fetch (searches use the place's own page instead); `solve` retries it through the solver; `reuse` also replays the solver's cookies on later requests (currently no benefit on tabelog.com: prefer `solve`) |
 | `UMAI_MCP_SOLVER_URL` | unset | Endpoint of a FlareSolverr-compatible solver; required unless the mode is `off`, rejected when it is |
 | `UMAI_MCP_SOLVER_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
 | `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
@@ -153,7 +218,8 @@ Parser fixtures in `tests/fixtures/html/` are synthetic: they keep the structure
 parser reads from a real page, with generated names, ids and numbers. Location codes
 (`A1311`, `R1157`) are kept, location names are generated. `capture_fixture.py`
 saves the real page to the gitignored `tests/fixtures/raw/` and synthesizes the fixture from
-it; list pages are challenged, so capturing needs a solver configured, e.g.
+it; list pages are challenged, so capturing them needs a solver configured (a place's own
+page, like `/tokyo/A1303/A130302/R1528/`, doesn't), e.g.
 after tabelog.com changes its markup:
 
 ```sh
