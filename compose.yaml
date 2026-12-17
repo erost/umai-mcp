@@ -2,6 +2,11 @@
 #
 #   docker compose up -d
 #   IMAGE=umai-mcp:dev docker compose up -d   # a local `mise run docker:build`
+#
+# With a challenge solver (opt-in: read "Cloudflare challenges" in the README first):
+#
+#   UMAI_MCP_SOLVER_MODE=solve UMAI_MCP_SOLVER_URL=http://solver:8191 \
+#     docker compose --profile solver up -d
 name: umai-mcp
 
 services:
@@ -9,10 +14,19 @@ services:
     image: ${IMAGE:-ghcr.io/erost/umai-mcp:0.1}
     environment:
       UMAI_MCP_TRANSPORT: streamable-http
+      # Passed through only when set in the shell or .env: unset, the solver is off.
+      UMAI_MCP_SOLVER_MODE:
+      UMAI_MCP_SOLVER_URL:
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - umai-mcp-data:/data  # the location catalogue, kept across re-creation
+    restart: unless-stopped
+
+  solver:
+    profiles: [solver]
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    # No published port: only umai-mcp reaches it, at http://solver:8191.
     restart: unless-stopped
 
 volumes:
