@@ -60,6 +60,10 @@ Both go through `validate_path`, robots.txt, `_wait_turn` and challenge detectio
    - **More than 3 matches:** `Ambiguous(alternatives=matches)`, with no redirect (D4).
    - **1 to 3 matches:** read each one's redirect (cached by type and id), and keep those whose path starts with `/<prefecture>/`. Then 0 left is `NotFound(alternatives=step 2's list)`, 1 left is `Resolved(path, kind, name)`, and 2 or 3 left is `Ambiguous(alternatives=the kept ones)`.
 
+Two refinements, found while implementing (checked live on 2026-12-17):
+- **A qualified name asks for its base name.** tabelog.com suggests nothing for `本町(東京都 中野区)` or `本町（東京都 中野区）`. So step 1 sends the name without its trailing qualifier (`本町`), and step 3 matches the full name. Without this, an alternative sent back would only resolve while the cache still held it.
+- **Places known only from other lookups get a second chance.** When the candidates came from the `places` table (D5, step 2) rather than the name's own suggestions, and nothing in the prefecture matches, the suggestions are fetched before reporting "not found".
+
 `Resolved` carries the path. `search.py` turns it into a `SearchQuery` with `parse_location_path` (D6). Names for the reply's `Location` come from the page's breadcrumb, as the parser already reads it.
 
 `SearchOutcome.other_matches` goes: an exact resolution has no other matches, and ambiguity is an error with alternatives. `location_name` stays, holding the requested name.
@@ -110,7 +114,7 @@ Entries older than `UMAI_MCP_CATALOGUE_MAX_AGE` count as missing.
 
 `SearchQuery` and `LocationInput` gain `city: CityCode | None` and `town: TownCode | None`, both `C` plus digits. They're exclusive with `area`/`sub_area`/`station`, and a town requires a city. `top_page_path` and `list_page_path` build `/<prefecture>/C…/[C…/]`, with the same `rstLst/<genre>/` and sort rules. `parse_location_path(path)` reads a redirect path back into codes and rejects anything else.
 
-`Location` gains `city: Place | None` and `town: Place | None`, and `kind`/`code`/`name` consider them. The tool keeps its code arguments as they are (non-goal). `catalogue.check`/`confirm` only handle A and R codes and skip C codes.
+`Location` gains `city: Place | None` and `town: Place | None`, and `kind`/`code`/`name` consider them. The breadcrumb reader also accepts city and town paths: their pages have the same breadcrumb as area pages, and a city and a town code have the same shape, so they are told apart by position. Picker links to cities stay ignored, as before. The tool keeps its code arguments as they are (non-goal). `catalogue.check`/`confirm` only handle A and R codes and skip C codes.
 
 ### D7. Typed JSON errors
 
@@ -127,7 +131,7 @@ Entries older than `UMAI_MCP_CATALOGUE_MAX_AGE` count as missing.
 
 `alternatives` items are `{name, kind}`, with `name` in tabelog's spelling. Payloads are pydantic models, one per code, serialised in a fixed field order. The log line `search.failed` keeps the details.
 
-`invalid_query` gets `fields` because "no prose" would otherwise leave the model unable to tell which argument was wrong. This is a decision beyond the issue.
+`invalid_query` gets `fields` because "no prose" would otherwise leave the model unable to tell which argument was wrong. This is a decision beyond the issue. A field-level error names its field; a rule between location fields (a name with codes, a kind without a name, a sub-area without an area) names every location argument given, but never `prefecture`. `fields` uses the tool's argument names (`location`, not `name`).
 
 ### D8. Tool description
 
@@ -152,5 +156,6 @@ Delete local `catalogue.sqlite3` files. Nothing has been published, so the forma
 
 ## Open Questions
 
-- **Whether `Area1` suggestions exist:** the mapping is ready either way, and it's checked by a live test task.
-- **Whether the suggestion API accepts a limit:** this would only raise the cap risk's ceiling, without changing the specs.
+Both answered live on 2026-12-17 (task 7.1):
+- **Whether `Area1` suggestions exist:** no. Even an exact area name (`上野・浅草・日暮里`, `渋谷・恵比寿・代官山`) gets no suggestions at all, and common names (`銀座`, `新宿`) only get stations and towns. The mapping stays, harmless; areas are reached by code.
+- **Whether the suggestion API accepts a limit:** not under `limit`, `size`, `count`, `max` or `per_page`: the answer stays at 10 entries.

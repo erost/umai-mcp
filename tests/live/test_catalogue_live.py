@@ -16,6 +16,7 @@ from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.models import Genre, LocationKind, Prefecture
+from umai_mcp.tabelog.resolver import LocationResolver
 from umai_mcp.tabelog.search import parse_location, run_search
 
 pytestmark = [pytest.mark.live, pytest.mark.anyio]
@@ -58,8 +59,9 @@ async def test_yakitori_around_ueno_station() -> None:
         outcome = await run_search(
             client,
             catalogue,
+            LocationResolver.from_settings(client, store, settings),
             parse_location({"prefecture": "tokyo", "name": "上野駅"}),
-            Genre.YAKITORI,
+            genre=Genre.YAKITORI,
         )
     log.info("live.searched", total=outcome.total, seconds=time.monotonic() - started)
     store.close()

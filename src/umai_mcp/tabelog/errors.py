@@ -7,6 +7,8 @@ clear messages for the user with a single `except TabelogError`.
 
 from typing import Literal
 
+from umai_mcp.tabelog.models import Alternative
+
 
 class TabelogError(Exception):
     """A Tabelog lookup failed. `path` names the page, or describes the query."""
@@ -37,7 +39,21 @@ class ChallengeBlockedError(TabelogError):
 
 
 class NotFoundError(TabelogError):
-    """Tabelog has no page at this path (404)."""
+    """Tabelog has no page at this path (404), or no place matches a name."""
+
+    def __init__(self, path: str, message: str, alternatives: tuple[Alternative, ...] = ()) -> None:
+        """Remember the places the user may have meant, for a name; none for a path."""
+        self.alternatives = alternatives
+        super().__init__(path, message)
+
+
+class AmbiguousLocationError(TabelogError):
+    """Several places match a location name. `path` describes the name."""
+
+    def __init__(self, path: str, message: str, alternatives: tuple[Alternative, ...]) -> None:
+        """Remember the places the name matches, for the user to choose from."""
+        self.alternatives = alternatives
+        super().__init__(path, message)
 
 
 class UpstreamError(TabelogError):
@@ -55,6 +71,11 @@ class NetworkError(TabelogError):
 
 class InvalidQueryError(TabelogError):
     """A search query is invalid, so no page was requested. `path` describes the query."""
+
+    def __init__(self, path: str, message: str, fields: tuple[str, ...] = ()) -> None:
+        """Remember the names of the fields at fault."""
+        self.fields = fields
+        super().__init__(path, message)
 
 
 class ParseError(TabelogError):

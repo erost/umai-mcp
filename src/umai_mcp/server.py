@@ -13,6 +13,7 @@ from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.resolver import LocationResolver
 from umai_mcp.tools import locations, search
 
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
@@ -51,6 +52,7 @@ def create_server(
                 yield AppContext(
                     client=client,
                     catalogue=LocationCatalogue.from_settings(client, store, settings),
+                    resolver=LocationResolver.from_settings(client, store, settings),
                 )
         finally:
             store.close()

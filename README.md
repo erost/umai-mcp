@@ -12,12 +12,32 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 
 - **`search_restaurants`**: restaurants in a prefecture, optionally narrowed to a place and a
   genre, sorted like the site's own lists; returns the first page (up to 20) and the total.
-  The place is a Japanese name or codes from `find_locations`. Your MCP client translates
-  romaji: "yakitori around Ebisu station" becomes `prefecture=tokyo`, `location=恵比寿駅`,
-  `genre=yakitori`, and the server searches `/tokyo/A1303/A130302/R1528/rstLst/yakitori/`
-  (or, without a solver, 恵比寿駅's own page: see [Cloudflare challenges](#cloudflare-challenges)).
+  The place is a Japanese name (see [Place names](#place-names)) or codes from
+  `find_locations`. Your MCP client translates romaji: "yakitori around Ebisu station" becomes
+  `prefecture=tokyo`, `location=恵比寿駅`, `genre=yakitori`, and the server searches
+  `/tokyo/A1303/A130302/R1528/rstLst/yakitori/` (or, without a solver, 恵比寿駅's own page: see
+  [Cloudflare challenges](#cloudflare-challenges)).
 - **`find_locations`**: looks a place up by its Japanese name, or lists the areas of a
   prefecture, the sub-areas of an area or the stations of a sub-area.
+
+### Place names
+
+A `location` name must match exactly one place in the prefecture, as tabelog.com's own search box
+suggests it: a station (恵比寿駅), a sub-area, a city or ward (中野区) or a town. There is no
+guessing: no partial match, no "closest" place, no broader place.
+
+- A name that several places share fails with `location_ambiguous` and lists them as
+  `alternatives`, each with tabelog.com's spelling and its kind: `本町` in Tokyo gives
+  `本町(東京都 渋谷区)`, `本町(東京都 中野区)` and others, all of kind `town`. Your MCP client
+  asks you which one you mean, then sends that `name` back with its `kind`.
+- A name that matches nothing fails with `location_not_found`, listing the other places
+  tabelog.com suggested, if any (`上野` in Tokyo suggests `上野駅`).
+- `kind` (`prefecture`, `area`, `sub_area`, `city`, `town` or `station`) keeps only that kind
+  of place; it never completes a name: `恵比寿` with kind `station` doesn't find `恵比寿駅`.
+- Areas (`A1303`) are reached by code only: tabelog.com doesn't suggest them by name.
+- A new name costs one suggestion request and at most three redirect reads (about 3 s each);
+  the answers are kept with the location catalogue and reused for 30 days
+  (`UMAI_MCP_CATALOGUE_MAX_AGE`).
 
 ### The location catalogue
 
@@ -28,8 +48,9 @@ from the result pages searches fetch anyway, and kept in a small SQLite catalogu
 (`catalogue.sqlite3` in `UMAI_MCP_DATA_DIR`). That data is tabelog.com's: it stays on your
 machine and is never committed to this repository or shipped in the image.
 
-- The first lookup of a place costs a few location page requests (恵比寿駅 from an empty
-  catalogue: 3 requests, about 7 s). Later lookups in the same area cost none.
+- The first `find_locations` lookup of a place costs a few location page requests (恵比寿駅
+  from an empty catalogue: 3 requests, about 7 s). Later lookups in the same area cost none.
+  Searches by name don't use these lookups (see [Place names](#place-names)).
 - A place's list of areas, sub-areas or stations is re-checked after 30 days
   (`UMAI_MCP_CATALOGUE_MAX_AGE`), the next time a lookup needs it.
 - A place tabelog.com answers "not found" for is removed. An area and sub-area that the
@@ -137,6 +158,7 @@ around 恵比寿駅, ranked, with no solver:
     "applied": {"genre": null, "sort": "standard"}
   },
   "path": "/tokyo/A1303/A130302/R1528/",
+  "location_name": "恵比寿駅",
   "location": {"kind": "station", "code": "R1528", "name": "恵比寿駅", "...": "..."},
   "total": 1500,
   "restaurants": [{"id": "13000001", "name": "Restaurant 1", "rating": 3.52, "...": "..."}]
@@ -144,22 +166,34 @@ around 恵比寿駅, ranked, with no solver:
 ```
 
 `total` and `restaurants` are then those of the place in general, not of yakitori places. With
-everything applied, `status` is `complete` and `applied` equals `requested`.
+everything applied, `status` is `complete` and `applied` equals `requested`. `location_name` is
+the name as you gave it (`null` for codes); `location` is the place searched, with its codes and
+tabelog.com's names. A city or town has `city` and `town` levels instead of `area`, `sub_area`
+and `station`.
 
 #### Errors
 
-A search that fails returns an error whose text starts with a code, then a short message with
-no URLs, status codes or internals (those go to the server log as `search.failed`):
+A search that fails returns an error whose text is a JSON object: an `error` code, plus the
+fields that code defines. There is no prose, and no URLs, status codes or internals (those go
+to the server log as `search.failed`):
 
-| Code | When |
-|---|---|
-| `location_not_found` | tabelog.com has no such place, or no place has that name |
-| `invalid_query` | an argument is not valid: unknown prefecture, genre or sort; malformed or mismatched codes |
-| `tabelog_unreachable` | tabelog.com can't be reached (network) |
-| `tabelog_unavailable` | tabelog.com answers with an error, or a page the server can't read |
-| `tabelog_blocked` | even the place's own page is challenged, and can't be solved |
+| Code | Fields | When |
+|---|---|---|
+| `location_ambiguous` | `alternatives` | several places have that name ([Place names](#place-names)) |
+| `location_not_found` | `alternatives` (maybe `[]`) | no place has that name, or tabelog.com has no such place |
+| `invalid_query` | `fields`: the arguments at fault | an argument is not valid: unknown prefecture, genre, sort or kind; malformed or mismatched codes; a name with codes |
+| `tabelog_unreachable` | none | tabelog.com can't be reached (network) |
+| `tabelog_unavailable` | none | tabelog.com answers with an error, or something the server can't read |
+| `tabelog_blocked` | none | even the place's own page is challenged, and can't be solved |
 
-For example: `location_not_found: no such page on tabelog.com.`
+For example:
+
+```json
+{"error": "location_ambiguous", "alternatives": [{"name": "本町(東京都 渋谷区)", "kind": "town"}, {"name": "本町(東京都 中野区)", "kind": "town"}]}
+{"error": "location_not_found", "alternatives": []}
+{"error": "invalid_query", "fields": ["genre"]}
+{"error": "tabelog_unreachable"}
+```
 
 ### Configuration
 

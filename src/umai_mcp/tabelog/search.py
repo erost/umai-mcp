@@ -8,6 +8,7 @@ solver can get past the challenge (`search-without-solver` design D1, D2).
 confirmations (`add-location-catalogue` design D9).
 """
 
+import re
 from collections.abc import Mapping
 from typing import Self
 from urllib.parse import urlencode
@@ -18,16 +19,19 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import (
+    AmbiguousLocationError,
     ChallengeBlockedError,
     ChallengeCause,
     InvalidQueryError,
     NotFoundError,
+    ParseError,
 )
 from umai_mcp.tabelog.models import (
     CriteriaComparison,
     Genre,
     Location,
     LocationInput,
+    Prefecture,
     RestaurantSummary,
     SearchCriteria,
     SearchQuery,
@@ -36,6 +40,7 @@ from umai_mcp.tabelog.models import (
     Sort,
 )
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
+from umai_mcp.tabelog.resolver import Ambiguous, LocationResolver, NotFound, Resolved
 
 SORT_PARAMS: Mapping[Sort, tuple[tuple[str, str], ...]] = {
     Sort.STANDARD: (),
@@ -61,9 +66,7 @@ class SearchOutcome(BaseModel):
     location: Location
     """The location searched, named as the catalogue or the page knows it."""
     location_name: str | None = None
-    """The name the location was resolved from, NFKC-normalised; `None` for codes."""
-    other_matches: tuple[Location, ...] = ()
-    """Other locations the name matched, best first, for the caller to pick from."""
+    """The location name as requested; `None` for codes."""
     total: int
     """How many restaurants match in all, across every page."""
     restaurants: tuple[RestaurantSummary, ...]
@@ -110,7 +113,28 @@ def _validate[M: BaseModel](model: type[M], fields: Mapping[str, object], what: 
         return model.model_validate(fields)
     except ValidationError as error:
         description = ", ".join(f"{name}={value!r}" for name, value in fields.items())
-        raise InvalidQueryError(description, f"invalid {what} ({_reason(error)})") from error
+        message = f"invalid {what} ({_reason(error)})"
+        raise InvalidQueryError(description, message, _faulty(error, fields)) from error
+
+
+NOT_LOCATION = frozenset({"prefecture", "genre", "sort"})
+"""Fields no rule between location fields blames."""
+
+
+def _faulty(error: ValidationError, fields: Mapping[str, object]) -> tuple[str, ...]:
+    """Name the fields at fault.
+
+    Those an error points at or, for a rule between location fields, every
+    location field given below the prefecture.
+    """
+    faulty: dict[str, None] = {}
+    for detail in error.errors():
+        if detail["loc"]:
+            faulty[str(detail["loc"][0])] = None
+        else:
+            given = (name for name, value in fields.items() if value is not None)
+            faulty.update(dict.fromkeys(name for name in given if name not in NOT_LOCATION))
+    return tuple(faulty)
 
 
 def _reason(error: ValidationError) -> str:
@@ -125,8 +149,32 @@ def _reason(error: ValidationError) -> str:
 
 def top_page_path(query: SearchQuery) -> str:
     """Return the location's top page, e.g. `/tokyo/A1303/`: never a query string."""
-    segments = [query.prefecture.value, query.area, query.sub_area, query.station]
-    return "/" + "/".join(segment for segment in segments if segment is not None) + "/"
+    return "/" + "/".join((query.prefecture.value, *query.path_codes())) + "/"
+
+
+def parse_location_path(prefecture: Prefecture, path: str) -> LocationInput:
+    """Read a location path, as a redirect gives it, back into codes (design D6).
+
+    Accepts `/<prefecture>/` followed by area-tree codes (`A####/A######/R…/`) or
+    city-tree codes (`C…/C…/`), nothing else. Raises `ParseError` for any other
+    path, and for a path in another prefecture.
+    """
+    match = LOCATION_PATH.fullmatch(path)
+    if match is None or match["prefecture"] != prefecture.value:
+        raise ParseError(path, f"not a location path in {prefecture}")
+    codes = {level: code for level, code in match.groupdict().items() if level != "prefecture"}
+    try:
+        return LocationInput.model_validate({"prefecture": prefecture, **codes})
+    except ValidationError as error:
+        raise ParseError(path, f"not a location path ({_reason(error)})") from error
+
+
+LOCATION_PATH = re.compile(
+    r"/(?P<prefecture>[a-z]+)/"
+    r"(?:(?P<area>A\d{4})/(?:(?P<sub_area>A\d{6})/(?:(?P<station>R\d{1,6})/)?)?"
+    r"|(?P<city>C\d{1,6})/(?:(?P<town>C\d{1,6})/)?)?"
+)
+"""A location's top page path, in either tree; a list path or a query doesn't match."""
 
 
 def list_page_path(query: SearchQuery) -> str:
@@ -185,43 +233,27 @@ async def _degraded(client: TabelogClient, query: SearchQuery, cause: ChallengeC
     return await _top_page(client, query)
 
 
-async def run_search(
+async def run_search(  # noqa: PLR0913 - the search's collaborators, then its criteria
     client: TabelogClient,
     catalogue: LocationCatalogue,
+    resolver: LocationResolver,
     where: LocationInput,
+    *,
     genre: Genre | None = None,
     sort: Sort = Sort.STANDARD,
 ) -> SearchOutcome:
-    """Search restaurants at a location given by codes or by name (design D9).
+    """Search restaurants at a location given by codes or by name.
 
-    A name is resolved with the catalogue first, which may fetch location pages.
-    A pair the catalogue knows to be wrong fails without a request. Otherwise the
-    search page is fetched (`search_restaurants`): success confirms the location
-    in the catalogue, whichever page it came from, and a "not found" answer
-    removes it.
+    A name is resolved exactly with the resolver (`exact-location-names` D2): an
+    ambiguous or unknown name fails with its alternatives before any restaurant
+    page is fetched. A pair the catalogue knows to be wrong fails without a
+    request. Otherwise the search page is fetched (`search_restaurants`): success
+    confirms the location in the catalogue, whichever page it came from, and a
+    "not found" answer removes it.
     """
-    other_matches: tuple[Location, ...] = ()
-    location_name: str | None = None
-    codes = {"area": where.area, "sub_area": where.sub_area, "station": where.station}
     if where.name is not None:
-        resolution = await catalogue.resolve(where.prefecture, where.name)
-        if not resolution.matches:
-            hint = (
-                "; the lookup stopped early, try find_locations to browse"
-                if resolution.incomplete
-                else ""
-            )
-            description = f"name={resolution.name!r}"
-            message = f"no location in {where.prefecture} matches {resolution.name}{hint}"
-            raise NotFoundError(description, message)
-        best, *others = resolution.matches
-        other_matches = tuple(others)
-        location_name = resolution.name
-        codes = {
-            "area": best.area.code if best.area else None,
-            "sub_area": best.sub_area.code if best.sub_area else None,
-            "station": best.station.code if best.station else None,
-        }
+        where = await _resolve(resolver, where)
+    codes = where.model_dump(include={"area", "sub_area", "station", "city", "town"})
     query = parse_query({"prefecture": where.prefecture, **codes, "genre": genre, "sort": sort})
     catalogue.check(query, top_page_path(query))
     try:
@@ -232,17 +264,44 @@ async def run_search(
     results = searched.results
     catalogue.confirm(query, results)
     criteria = CriteriaComparison(requested=requested_criteria(query), applied=searched.applied)
-    deepest = query.location_codes()[-1][1] if query.location_codes() else None
-    location = (
-        catalogue.locate(query.prefecture, deepest) if deepest is not None else None
-    ) or Location(prefecture=query.prefecture)
     return SearchOutcome(
         path=results.path,
-        location=location,
-        location_name=location_name,
-        other_matches=other_matches,
+        location=_searched_location(catalogue, query, results),
+        location_name=where.name,
         total=results.total,
         restaurants=results.restaurants,
         status=criteria.status,
         criteria=criteria,
     )
+
+
+async def _resolve(resolver: LocationResolver, where: LocationInput) -> LocationInput:
+    """Return the codes of the one place `where.name` means, or raise with alternatives."""
+    name = where.name or ""
+    description = f"name={name!r}"
+    match await resolver.resolve(where.prefecture, name, where.kind):
+        case Resolved(path=path):
+            codes = parse_location_path(where.prefecture, path)
+            return codes.model_copy(update={"name": name, "kind": where.kind})
+        case Ambiguous(alternatives=alternatives):
+            message = f"{name} matches several places in {where.prefecture}"
+            raise AmbiguousLocationError(description, message, alternatives)
+        case NotFound(alternatives=alternatives):
+            message = f"no place in {where.prefecture} is named {name}"
+            raise NotFoundError(description, message, alternatives)
+
+
+def _searched_location(
+    catalogue: LocationCatalogue, query: SearchQuery, results: SearchResults
+) -> Location:
+    """Name the searched location from the catalogue, else from the page's breadcrumb."""
+    area_tree = query.location_codes()
+    if area_tree:
+        known = catalogue.locate(query.prefecture, area_tree[-1][1])
+        if known is not None:
+            return known
+    if results.location is not None and results.location.code == (
+        query.path_codes()[-1] if query.path_codes() else query.prefecture.value
+    ):
+        return results.location
+    return Location(prefecture=query.prefecture)

@@ -1,8 +1,10 @@
 """The MCP tools, through an in-memory MCP client."""
 
+import json
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx2
 import pytest
@@ -14,6 +16,7 @@ from umai_mcp.config import Settings
 from umai_mcp.server import create_server
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import TabelogError
+from umai_mcp.tabelog.resolver import REDIRECT_PATH, SUGGEST_PATH
 from umai_mcp.tools.search import error_text as search_error_text
 
 SITE = "https://tabelog.com"
@@ -59,6 +62,33 @@ def restaurant_page(total: int) -> str:
 
 
 UENO_STATION = "/tokyo/A1311/A131101/R1157/"
+
+
+def suggest(text: str) -> str:
+    return f"{SUGGEST_PATH}?{urlencode({'area': text})}"
+
+
+def suggestions(*entries: tuple[str, str, str]) -> httpx2.Response:
+    result = [
+        {"name": n, "type": t, "typeId": i, "latitude": 0, "longitude": 0} for n, t, i in entries
+    ]
+    return httpx2.Response(200, json={"suggestResult": result})
+
+
+def redirect_from(name: str, type_: str, type_id: str) -> str:
+    return f"{REDIRECT_PATH}?{urlencode({'sa': name, 'area_id': type_id, 'area_datatype': type_})}"
+
+
+UENO_SUGGESTED = ("上野駅", "RailroadStation", "1157")
+TOWNS = [(f"本町(東京都 区{n})", "Town", f"9000{n}") for n in range(1, 5)]
+NAMES: dict[str, Answer] = {
+    suggest("上野駅"): suggestions(UENO_SUGGESTED),
+    redirect_from(*UENO_SUGGESTED): httpx2.Response(
+        302, headers={"location": f"{SITE}{UENO_STATION}rstLst/?vs=1"}
+    ),
+    suggest("本町"): suggestions(*TOWNS),
+    suggest("ほげほげ"): suggestions(),
+}
 PAGES = {
     "/tokyo/": location_page([], "東京都", [("/tokyo/A1311/", "上野・浅草・日暮里")]),
     "/tokyo/A1311/": location_page(
@@ -92,7 +122,7 @@ def factory(
     def serve(request: httpx2.Request) -> httpx2.Response:
         path = request.url.raw_path.decode()
         requests.append(path)
-        answer = (answers or {}).get(path)
+        answer = (NAMES | dict(answers or {})).get(path)
         if isinstance(answer, Exception):
             raise answer
         if answer is not None:
@@ -145,6 +175,18 @@ async def test_both_tools_are_listed_with_enum_schemas() -> None:
     assert arguments["sort"]["enum"] == ["standard", "ranking", "review_count", "new_open"]
     assert arguments["sort"]["default"] == "standard"
     assert search.input_schema["required"] == ["prefecture"]
+    assert arguments["kind"]["anyOf"][0]["enum"] == [
+        "prefecture",
+        "area",
+        "sub_area",
+        "city",
+        "town",
+        "station",
+    ]
+    assert "other_matches" not in search.output_schema["properties"]
+    description = search.description or ""
+    for words in ("location_ambiguous", "location_not_found", "ask the user", "`name`", "`kind`"):
+        assert words in description
     assert tools["find_locations"].output_schema is not None
 
 
@@ -206,8 +248,9 @@ async def test_search_restaurants_rejects_values_it_does_not_know(
     requests: list[str] = []
     result = await call("search_restaurants", {"prefecture": "tokyo", **arguments}, requests)
 
-    assert error_text(result).startswith("invalid_query: ")
-    assert "not a supported value" in error_text(result)
+    [field] = arguments
+    assert error_text(result) == f'{{"error": "invalid_query", "fields": ["{field}"]}}'
+    assert result.structured_content is None
     assert requests == []
 
 
@@ -217,8 +260,17 @@ async def test_search_restaurants_name_and_codes_is_an_invalid_query() -> None:
         "search_restaurants", {"prefecture": "tokyo", "location": "上野駅", "area": "A1311"}
     )
 
-    assert error_text(result).startswith("invalid_query: invalid location")
-    assert "not both" in error_text(result)
+    assert json.loads(error_text(result)) == {
+        "error": "invalid_query",
+        "fields": ["location", "area"],
+    }
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_kind_without_a_location_is_an_invalid_query() -> None:
+    result = await call("search_restaurants", {"prefecture": "tokyo", "kind": "station"})
+
+    assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": ["kind"]}
 
 
 CHALLENGE = (
@@ -230,53 +282,54 @@ SEARCH_UENO = {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "s
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("answer", "code"),
+    ("answer", "text"),
     [
-        (httpx2.ConnectError("connection refused"), "tabelog_unreachable"),
-        (httpx2.Response(503, text=""), "tabelog_unavailable"),
+        (httpx2.ConnectError("connection refused"), '{"error": "tabelog_unreachable"}'),
+        (httpx2.Response(503, text=""), '{"error": "tabelog_unavailable"}'),
         (
             httpx2.Response(403, headers={"cf-mitigated": "challenge"}, text=CHALLENGE),
-            "tabelog_blocked",
+            '{"error": "tabelog_blocked"}',
         ),
-        (httpx2.Response(404, text=""), "location_not_found"),
+        (httpx2.Response(404, text=""), '{"error": "location_not_found", "alternatives": []}'),
     ],
     ids=["network", "server-error", "blocked", "not-found"],
 )
-async def test_failed_searches_are_reported_with_codes(answer: Answer, code: str) -> None:
+async def test_failed_searches_are_reported_with_codes(answer: Answer, text: str) -> None:
     with capture_logs() as logs:
         result = await call("search_restaurants", SEARCH_UENO, answers={UENO_STATION: answer})
 
-    text = error_text(result)
-    assert text.startswith(f"{code}: ")
-    assert not text.startswith("Error executing tool")
-    for internal in ("Cloudflare", "solver", "503", "403", "404", UENO_STATION, "/tokyo/"):
-        assert internal not in text
+    assert error_text(result) == text
+    assert result.structured_content is None
     [failed] = [entry for entry in logs if entry["event"] == "search.failed"]
     assert failed["log_level"] == "warning"
-    assert failed["code"] == code
+    assert failed["code"] == json.loads(text)["error"]
     assert UENO_STATION in str(failed["detail"])  # the detail stays in the log
 
 
 @pytest.mark.anyio
-async def test_search_restaurants_reports_not_found() -> None:
-    result = await call("search_restaurants", {"prefecture": "tokyo", "area": "A1399"})
+async def test_an_ambiguous_name_lists_its_alternatives() -> None:
+    requests: list[str] = []
+    result = await call("search_restaurants", {"prefecture": "tokyo", "location": "本町"}, requests)
 
-    assert error_text(result) == "location_not_found: no such page on tabelog.com."
+    assert json.loads(error_text(result)) == {
+        "error": "location_ambiguous",
+        "alternatives": [{"name": name, "kind": "town"} for name, _, _ in TOWNS],
+    }
+    assert '"本町(東京都 区1)"' in error_text(result)  # Japanese as is, not escaped
+    assert requests == [suggest("本町")]  # no restaurant page
 
 
 @pytest.mark.anyio
-async def test_a_name_not_found_names_the_place() -> None:
-    result = await call("search_restaurants", {"prefecture": "tokyo", "location": "どこにもない"})
+async def test_a_name_not_found() -> None:
+    result = await call("search_restaurants", {"prefecture": "tokyo", "location": "ほげほげ"})
 
-    assert error_text(result).startswith("location_not_found: no location in tokyo matches")
-    assert "どこにもない" in error_text(result)
+    assert error_text(result) == '{"error": "location_not_found", "alternatives": []}'
 
 
 def test_an_unlisted_error_is_reported_as_unavailable() -> None:
-    error = TabelogError("/tokyo/", "something new")
-
-    assert search_error_text(error).startswith("tabelog_unavailable: ")
-    assert "/tokyo/" not in search_error_text(error)
+    assert search_error_text(TabelogError("/tokyo/", "something new")) == (
+        '{"error": "tabelog_unavailable"}'
+    )
 
 
 @pytest.mark.anyio
