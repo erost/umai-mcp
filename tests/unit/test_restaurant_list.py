@@ -49,6 +49,32 @@ def test_snapshot(name: str, snapshot: SnapshotAssertion) -> None:
     assert parse_restaurant_list(fixture(name)).model_dump() == snapshot
 
 
+TOP_PAGE_PATH = "/tokyo/A1303/A130302/R1528/"
+
+
+def top_page() -> Page:
+    """A station's top page: restaurants in the default order, no `rstLst/`."""
+    return page((FIXTURES / "restaurant_top_page_station.html").read_text(), TOP_PAGE_PATH)
+
+
+def test_top_page_snapshot(snapshot: SnapshotAssertion) -> None:
+    assert parse_restaurant_list(top_page()).model_dump() == snapshot
+
+
+def test_top_page_lists_the_location() -> None:
+    results = parse_restaurant_list(top_page())
+
+    assert results.total == 1500
+    assert len(results.restaurants) == 20
+    assert all(
+        r.id and r.name and r.url.startswith("https://tabelog.com/") for r in results.restaurants
+    )
+    assert {r.rank for r in results.restaurants} == {None}
+    assert results.location is not None
+    assert results.location.station is not None
+    assert results.location.station.code == "R1528"
+
+
 def test_ranking_page() -> None:
     results = parse_restaurant_list(fixture("ranking"))
 
