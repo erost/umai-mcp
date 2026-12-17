@@ -1,29 +1,44 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx2
 import pytest
+from pydantic import ValidationError
+from structlog.testing import capture_logs
 
 from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient, validate_path
-from umai_mcp.tabelog.errors import InvalidQueryError, NotFoundError
+from umai_mcp.tabelog.errors import (
+    ChallengeBlockedError,
+    InvalidQueryError,
+    NetworkError,
+    NotFoundError,
+    UpstreamError,
+)
 from umai_mcp.tabelog.models import (
+    CriteriaComparison,
     Genre,
+    Location,
     LocationInput,
     LocationKind,
     Prefecture,
+    SearchCriteria,
     SearchQuery,
+    SearchStatus,
     Sort,
 )
 from umai_mcp.tabelog.search import (
-    build_search_path,
+    SearchOutcome,
+    list_page_path,
+    needs_list_page,
     parse_location,
     parse_query,
     run_search,
     search_restaurants,
+    top_page_path,
 )
 
 PATHS = [
@@ -72,11 +87,54 @@ PATHS = [
 
 
 @pytest.mark.parametrize(("fields", "expected"), PATHS)
-def test_build_search_path(fields: dict[str, str], expected: str) -> None:
-    path = build_search_path(parse_query(fields))
+def test_list_page_path(fields: dict[str, str], expected: str) -> None:
+    path = list_page_path(parse_query(fields))
 
     assert path == expected
     validate_path(path)  # the client would accept it
+
+
+TOP_PAGES = [
+    ({"prefecture": "tokyo"}, "/tokyo/"),
+    ({"prefecture": "tokyo", "area": "A1303"}, "/tokyo/A1303/"),
+    ({"prefecture": "tokyo", "area": "A1303", "sub_area": "A130302"}, "/tokyo/A1303/A130302/"),
+    ({"prefecture": "tokyo", "area": "A1302", "sub_area": "A130204"}, "/tokyo/A1302/A130204/"),
+    # A sub-area filed under a city area keeps its own code after the city's.
+    ({"prefecture": "osaka", "area": "A2701", "sub_area": "A270202"}, "/osaka/A2701/A270202/"),
+    (
+        {"prefecture": "tokyo", "area": "A1303", "sub_area": "A130302", "station": "R1528"},
+        "/tokyo/A1303/A130302/R1528/",
+    ),
+]
+
+
+@pytest.mark.parametrize(("fields", "expected"), TOP_PAGES)
+@pytest.mark.parametrize(
+    "criteria", [{}, {"genre": "yakitori"}, {"sort": "ranking"}], ids=["plain", "genre", "sort"]
+)
+def test_top_page_path_has_no_genre_sort_or_query(
+    fields: dict[str, str], expected: str, criteria: dict[str, str]
+) -> None:
+    path = top_page_path(parse_query(fields | criteria))
+
+    assert path == expected
+    validate_path(path)
+
+
+@pytest.mark.parametrize(
+    ("criteria", "expected"),
+    [
+        ({}, False),
+        ({"sort": "standard"}, False),
+        ({"genre": "yakitori"}, True),
+        ({"sort": "ranking"}, True),
+        ({"sort": "new_open"}, True),
+    ],
+)
+def test_needs_list_page_for_a_genre_or_another_sort(
+    criteria: dict[str, str], *, expected: bool
+) -> None:
+    assert needs_list_page(parse_query({"prefecture": "tokyo"} | criteria)) is expected
 
 
 @pytest.mark.parametrize("sort", list(Sort))
@@ -84,7 +142,8 @@ def test_build_search_path(fields: dict[str, str], expected: str) -> None:
 def test_every_built_path_is_fetchable(sort: Sort, genre: Genre | None) -> None:
     query = SearchQuery(prefecture=Prefecture.KYOTO, area="A2601", genre=genre, sort=sort)
 
-    validate_path(build_search_path(query))
+    validate_path(list_page_path(query))
+    validate_path(top_page_path(query))
 
 
 @pytest.mark.parametrize(
@@ -143,24 +202,49 @@ async def no_sleep(_seconds: float) -> None:
     return None
 
 
-def client_for(site: Site) -> TabelogClient:
-    return TabelogClient(Settings(), transport=httpx2.MockTransport(site), sleep=no_sleep)
+SOLVER_URL = "http://solver:8191"
+SOLVER_SETTINGS = {"solver_mode": "solve", "solver_url": SOLVER_URL}
+CHALLENGE = (FIXTURES / "cloudflare_challenge.html").read_text()
+
+
+def challenge() -> httpx2.Response:
+    return httpx2.Response(403, headers={"cf-mitigated": "challenge"}, text=CHALLENGE)
+
+
+def unused_solver(_request: httpx2.Request) -> httpx2.Response:
+    msg = "the solver must not be called"
+    raise AssertionError(msg)  # pragma: no cover
+
+
+def client_for(
+    site: Callable[[httpx2.Request], httpx2.Response],
+    solver: Callable[[httpx2.Request], httpx2.Response] | None = None,
+) -> TabelogClient:
+    """A client on a mock site, with a mock solver when `solver` is given."""
+    settings = Settings.model_validate({"cache_ttl": 0, **(SOLVER_SETTINGS if solver else {})})
+    return TabelogClient(
+        settings,
+        transport=httpx2.MockTransport(site),
+        solver_transport=httpx2.MockTransport(solver) if solver else None,
+        sleep=no_sleep,
+    )
 
 
 @pytest.mark.anyio
-async def test_search_fetches_one_page_and_parses_it() -> None:
+async def test_list_page_is_fetched_once_when_a_solver_is_configured() -> None:
     site = Site(fixture_response("ranking"))
     query = parse_query(ISSUE_EXAMPLE)
 
-    async with client_for(site) as client:
-        results = await search_restaurants(client, query)
+    async with client_for(site, unused_solver) as client:
+        searched = await search_restaurants(client, query)
 
     assert [request.url.raw_path.decode() for request in site.requests] == [
         "/tokyo/A1302/rstLst/udon/?Srt=D&SrtT=rt&sort_mode=1"
     ]
-    assert results.path == build_search_path(query)
-    assert results.total == 98
-    assert len(results.restaurants) == 5  # the fixture's first page
+    assert searched.results.path == list_page_path(query)
+    assert searched.results.total == 98
+    assert len(searched.results.restaurants) == 5  # the fixture's first page
+    assert searched.applied == SearchCriteria(genre=Genre.UDON, sort=Sort.RANKING)
 
 
 # --- run_search: the catalogue around a search ------------------------------------
@@ -179,9 +263,25 @@ def crumbs(trail: list[tuple[str, str]], current: str) -> str:
     )
 
 
-def location_page(
-    trail: list[tuple[str, str]], current: str, children: list[tuple[str, str]]
+def restaurants(total: int, name: str) -> str:
+    item = (
+        '<div class="list-rst" data-rst-id="13000001">'
+        f'<a class="list-rst__rst-name-target" href="{SITE_URL}/tokyo/A1311/A131101/13000001/">'
+        f"{name}</a></div>"
+    )
+    return (
+        f'<div class="c-page-count">全 {total} 件</div>'
+        f'<div class="js-rstlist-info">{item if total else ""}</div>'
+    )
+
+
+def top_page(
+    trail: list[tuple[str, str]],
+    current: str,
+    children: Sequence[tuple[str, str]] = (),
+    total: int = 100,
 ) -> str:
+    """A location's top page: the area picker and the location's restaurants."""
     links = "".join(
         f'<li class="list-balloon__list-item"><a href="{SITE_URL}{href}">{name}</a></li>'
         for href, name in children
@@ -189,45 +289,41 @@ def location_page(
     return (
         "<html><head><title>グルメ</title></head><body>"
         f'<div id="js-leftnavi-area-balloon">{crumbs(trail, current)}<ul>{links}</ul></div>'
-        "</body></html>"
+        f"{restaurants(total, 'Top Restaurant')}</body></html>"
     )
 
 
 def list_page(trail: list[tuple[str, str]], current: str, total: int = 1) -> str:
-    item = (
-        '<div class="list-rst" data-rst-id="13000001">'
-        f'<a class="list-rst__rst-name-target" href="{SITE_URL}/tokyo/A1311/A131101/13000001/">'
-        "Restaurant 1</a></div>"
-    )
     return (
         "<html><head><title>一覧</title></head><body>"
-        f"{crumbs(trail, current)}"
-        f'<div class="c-page-count">全 {total} 件</div>'
-        f'<div class="js-rstlist-info">{item if total else ""}</div></body></html>'
+        f"{crumbs(trail, current)}{restaurants(total, 'Restaurant 1')}</body></html>"
     )
 
 
 TOKYO = ("/tokyo/", "東京都")
 UENO_AREA = ("/tokyo/A1311/", "上野・浅草・日暮里")
 UENO = ("/tokyo/A1311/A131101/", "上野・御徒町・湯島")
+UENO_STATION = "/tokyo/A1311/A131101/R1157/"
 UENO_STATION_YAKITORI = "/tokyo/A1311/A131101/R1157/rstLst/yakitori/"
+UENO_STATION_YAKITORI_RANKING = f"{UENO_STATION_YAKITORI}?Srt=D&SrtT=rt&sort_mode=1"
+UENO_CODES = {"area": "A1311", "sub_area": "A131101", "station": "R1157"}
 
 
-def tokyo() -> dict[str, str]:
+def tokyo() -> dict[str, str | httpx2.Response | Exception]:
     return {
-        "/tokyo/": location_page([], "東京都", [("/tokyo/A1311/", "上野・浅草・日暮里")]),
-        "/tokyo/A1311/": location_page(
+        "/tokyo/": top_page([], "東京都", [("/tokyo/A1311/", "上野・浅草・日暮里")], 139_000),
+        "/tokyo/A1311/": top_page(
             [TOKYO], "上野・浅草・日暮里", [("/tokyo/A1311/A131101/", "上野・御徒町・湯島")]
         ),
-        "/tokyo/A1311/A131101/": location_page(
+        "/tokyo/A1311/A131101/": top_page(
             [TOKYO, UENO_AREA],
             "上野・御徒町・湯島",
             [("/tokyo/A1311/A131101/R1157/rstLst/", "上野駅")],
         ),
+        UENO_STATION: top_page([TOKYO, UENO_AREA, UENO], "上野駅", total=1_676),
         UENO_STATION_YAKITORI: list_page([TOKYO, UENO_AREA, UENO], "上野駅", total=1),
-        "/tokyo/A1311/A131101/R1157/rstLst/": list_page([TOKYO, UENO_AREA, UENO], "上野駅"),
-        "/tokyo/A1311/rstLst/": list_page([TOKYO], "上野・浅草・日暮里", total=1),
-        "/tokyo/A1330/rstLst/": list_page([TOKYO], "新しいエリア", total=1),
+        UENO_STATION_YAKITORI_RANKING: list_page([TOKYO, UENO_AREA, UENO], "上野駅", total=1),
+        "/tokyo/A1330/": top_page([TOKYO], "新しいエリア"),
         "/tokyo/A1311/A131101/rstLst/tapioca/": list_page(
             [TOKYO, UENO_AREA], "上野・御徒町・湯島", 0
         ),
@@ -235,27 +331,32 @@ def tokyo() -> dict[str, str]:
 
 
 class Pages:
-    """Serves pages by path, 404 otherwise, and records the paths requested."""
+    """Serves pages (or canned responses) by path, 404 otherwise, and records the paths."""
 
-    def __init__(self, pages: dict[str, str]) -> None:
+    def __init__(self, pages: dict[str, str | httpx2.Response | Exception]) -> None:
         self.pages = pages
         self.requests: list[str] = []
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.raw_path.decode()
         self.requests.append(path)
-        if path not in self.pages:
+        page = self.pages.get(path)
+        if page is None:
             return httpx2.Response(404, text="")
-        return httpx2.Response(200, text=self.pages[path])
+        if isinstance(page, Exception):
+            raise page
+        if isinstance(page, httpx2.Response):
+            return page
+        return httpx2.Response(200, text=page)
 
 
 @asynccontextmanager
-async def searching(site: Pages) -> AsyncGenerator[tuple[TabelogClient, LocationCatalogue]]:
+async def searching(
+    site: Pages, solver: Callable[[httpx2.Request], httpx2.Response] | None = None
+) -> AsyncGenerator[tuple[TabelogClient, LocationCatalogue]]:
+    """A client and catalogue on `site`; with `solver`, a solver is configured."""
     store = CatalogueStore.open(None)
-    client = TabelogClient(
-        Settings(cache_ttl=0), transport=httpx2.MockTransport(site), sleep=no_sleep
-    )
-    async with client:
+    async with client_for(site, solver) as client:
         yield client, LocationCatalogue(client, store, max_age=30 * 86_400, fetch_budget=5)
     store.close()
 
@@ -267,7 +368,7 @@ def where(**fields: str) -> LocationInput:
 @pytest.mark.anyio
 async def test_yakitori_around_a_station_by_name() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
+    async with searching(site, unused_solver) as (client, catalogue):
         outcome = await run_search(client, catalogue, where(name="上野駅"), Genre.YAKITORI)
 
     assert site.requests == [
@@ -292,13 +393,8 @@ async def test_yakitori_around_a_station_by_name() -> None:
 @pytest.mark.anyio
 async def test_a_search_by_codes_sends_exactly_one_request() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
-        outcome = await run_search(
-            client,
-            catalogue,
-            where(area="A1311", sub_area="A131101", station="R1157"),
-            Genre.YAKITORI,
-        )
+    async with searching(site, unused_solver) as (client, catalogue):
+        outcome = await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
 
     assert site.requests == [UENO_STATION_YAKITORI]
     assert outcome.location_name is None
@@ -327,7 +423,7 @@ async def test_an_unknown_location_goes_to_the_site_and_is_added() -> None:
     async with searching(site) as (client, catalogue):
         outcome = await run_search(client, catalogue, where(area="A1330"))
 
-        assert site.requests == ["/tokyo/A1330/rstLst/"]
+        assert site.requests == ["/tokyo/A1330/"]
         assert outcome.location.name == "新しいエリア"
         assert catalogue.locate(Prefecture.TOKYO, "A1330") is not None
 
@@ -335,7 +431,7 @@ async def test_an_unknown_location_goes_to_the_site_and_is_added() -> None:
 @pytest.mark.anyio
 async def test_zero_results_keep_and_confirm_the_location() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
+    async with searching(site, unused_solver) as (client, catalogue):
         outcome = await run_search(
             client, catalogue, where(area="A1311", sub_area="A131101"), Genre.TAPIOCA
         )
@@ -349,6 +445,7 @@ async def test_not_found_evicts_the_location() -> None:
     site = Pages(tokyo())
     async with searching(site) as (client, catalogue):
         await catalogue.children(Prefecture.TOKYO, "A1311")
+        del site.pages["/tokyo/A1311/A131101/"]  # the site no longer has it
 
         with pytest.raises(NotFoundError):
             await run_search(client, catalogue, where(area="A1311", sub_area="A131101"))
@@ -359,10 +456,12 @@ async def test_not_found_evicts_the_location() -> None:
 
 @pytest.mark.anyio
 async def test_a_prefecture_only_search() -> None:
-    pages = tokyo() | {"/tokyo/rstLst/": list_page([], "東京都")}
-    async with searching(Pages(pages)) as (client, catalogue):
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue):
         outcome = await run_search(client, catalogue, where())
 
+    assert site.requests == ["/tokyo/"]
+    assert outcome.total == 139_000
     assert outcome.location.kind is LocationKind.PREFECTURE
     assert outcome.location.name == "東京都"
 
@@ -403,3 +502,194 @@ async def test_other_matches_are_reported() -> None:
 
     assert outcome.location.code == "R1157"  # 上野駅 is exactly 上野
     assert [location.code for location in outcome.other_matches] == ["A1311", "A131101"]
+
+
+# --- page choice and fallback (search-without-solver design D1, D2) -------------
+
+PLAIN = SearchCriteria()
+YAKITORI_RANKING = SearchCriteria(genre=Genre.YAKITORI, sort=Sort.RANKING)
+
+
+def failing_solver(_request: httpx2.Request) -> httpx2.Response:
+    msg = "solver down"
+    raise httpx2.ConnectError(msg)
+
+
+def challenged_again(_request: httpx2.Request) -> httpx2.Response:
+    solution: dict[str, object] = {
+        "url": SITE_URL,
+        "status": 200,
+        "response": CHALLENGE,
+        "cookies": [],
+        "userAgent": "UA",
+    }
+    return httpx2.Response(200, json={"status": "ok", "message": "", "solution": solution})
+
+
+def degraded(logs: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
+    return [entry for entry in logs if entry["event"] == "search.degraded"]
+
+
+@pytest.mark.anyio
+async def test_station_without_genre_uses_the_top_page() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue):
+        with capture_logs() as logs:
+            outcome = await run_search(client, catalogue, where(**UENO_CODES))
+
+    assert site.requests == [UENO_STATION]
+    assert outcome.path == UENO_STATION
+    assert outcome.total == 1_676
+    assert outcome.status is SearchStatus.COMPLETE
+    assert (outcome.criteria.requested, outcome.criteria.applied) == (PLAIN, PLAIN)
+    assert degraded(logs) == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("codes", "expected"),
+    [
+        ({}, "/tokyo/"),
+        ({"area": "A1311"}, "/tokyo/A1311/"),
+        ({"area": "A1311", "sub_area": "A131101"}, "/tokyo/A1311/A131101/"),
+    ],
+)
+async def test_top_page_at_every_depth(codes: dict[str, str], expected: str) -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue):
+        outcome = await run_search(client, catalogue, where(**codes))
+
+    assert site.requests == [expected]
+    assert outcome.status is SearchStatus.COMPLETE
+
+
+@pytest.mark.anyio
+async def test_genre_and_ranking_without_a_solver_use_the_top_page() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue):
+        with capture_logs() as logs:
+            outcome = await run_search(
+                client, catalogue, where(**UENO_CODES), Genre.YAKITORI, Sort.RANKING
+            )
+
+    assert site.requests == [UENO_STATION]  # no rstLst page
+    assert outcome.status is SearchStatus.PARTIAL
+    assert outcome.criteria.requested == YAKITORI_RANKING
+    assert outcome.criteria.applied == PLAIN
+    assert outcome.total == 1_676  # the location's restaurants, not yakitori's
+    [warning] = degraded(logs)
+    assert warning["log_level"] == "warning"
+    assert (warning["cause"], warning["path"]) == ("solver_off", UENO_STATION)
+    assert (warning["genre"], warning["sort"]) == ("yakitori", "ranking")
+
+
+@pytest.mark.anyio
+async def test_sort_only_without_a_solver_uses_the_top_page() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue):
+        outcome = await run_search(client, catalogue, where(area="A1311"), sort=Sort.REVIEW_COUNT)
+
+    assert site.requests == ["/tokyo/A1311/"]
+    assert outcome.status is SearchStatus.PARTIAL
+
+
+@pytest.mark.anyio
+async def test_complete_search_with_a_working_solver() -> None:
+    site = Pages(tokyo())
+    async with searching(site, unused_solver) as (client, catalogue):
+        outcome = await run_search(
+            client, catalogue, where(**UENO_CODES), Genre.YAKITORI, Sort.RANKING
+        )
+
+    assert site.requests == [UENO_STATION_YAKITORI_RANKING]
+    assert outcome.status is SearchStatus.COMPLETE
+    assert outcome.criteria.requested == outcome.criteria.applied == YAKITORI_RANKING
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("solver", "cause"),
+    [(failing_solver, "solver_failed"), (challenged_again, "still_challenged")],
+    ids=["solver-fails", "still-challenged"],
+)
+async def test_a_failed_solve_falls_back_to_the_top_page(
+    solver: Callable[[httpx2.Request], httpx2.Response], cause: str
+) -> None:
+    site = Pages(tokyo() | {UENO_STATION_YAKITORI: challenge()})
+    async with searching(site, solver) as (client, catalogue):
+        with capture_logs() as logs:
+            outcome = await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
+
+    assert site.requests == [UENO_STATION_YAKITORI, UENO_STATION]
+    assert outcome.status is SearchStatus.PARTIAL
+    assert outcome.path == UENO_STATION
+    assert [r.name for r in outcome.restaurants] == ["Top Restaurant"]
+    assert [entry["cause"] for entry in degraded(logs)] == [cause]
+    assert "cause" not in outcome.model_dump()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        (httpx2.Response(404, text=""), NotFoundError),
+        (httpx2.Response(503, text=""), UpstreamError),
+        (httpx2.ConnectError("down"), NetworkError),
+    ],
+    ids=["not-found", "server-error", "network"],
+)
+async def test_other_list_page_errors_do_not_fall_back(
+    response: httpx2.Response | Exception, error: type[Exception]
+) -> None:
+    site = Pages(tokyo() | {UENO_STATION_YAKITORI: response})
+    async with searching(site, unused_solver) as (client, catalogue):
+        with pytest.raises(error):
+            await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
+
+    assert site.requests == [UENO_STATION_YAKITORI]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("solver", [None, failing_solver], ids=["solver-off", "solver-fails"])
+async def test_a_challenged_top_page_ends_the_search(
+    solver: Callable[[httpx2.Request], httpx2.Response] | None,
+) -> None:
+    site = Pages({UENO_STATION_YAKITORI: challenge(), UENO_STATION: challenge()})
+    async with searching(site, solver) as (client, catalogue):
+        with pytest.raises(ChallengeBlockedError):
+            await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
+
+    expected = [UENO_STATION] if solver is None else [UENO_STATION_YAKITORI, UENO_STATION]
+    assert site.requests == expected
+
+
+@pytest.mark.anyio
+async def test_the_top_page_confirms_the_location() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue):
+        assert catalogue.locate(Prefecture.TOKYO, "R1157") is None
+
+        await run_search(client, catalogue, where(**UENO_CODES))
+
+        assert catalogue.locate(Prefecture.TOKYO, "R1157") is not None
+
+
+@pytest.mark.parametrize("status", list(SearchStatus))
+def test_outcome_status_must_follow_the_criteria(status: SearchStatus) -> None:
+    criteria = CriteriaComparison(requested=YAKITORI_RANKING, applied=PLAIN)
+    fields = {
+        "path": "/tokyo/",
+        "location": Location(prefecture=Prefecture.TOKYO),
+        "location_name": None,
+        "other_matches": (),
+        "total": 0,
+        "restaurants": (),
+        "status": status,
+        "criteria": criteria,
+    }
+
+    if status is SearchStatus.PARTIAL:
+        assert SearchOutcome.model_validate(fields).status is SearchStatus.PARTIAL
+    else:
+        with pytest.raises(ValidationError, match="contradicts the criteria"):
+            SearchOutcome.model_validate(fields)

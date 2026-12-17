@@ -2,12 +2,17 @@ import pytest
 from pydantic import ValidationError
 
 from umai_mcp.tabelog.models import (
+    CriteriaComparison,
+    Genre,
     Location,
     LocationInput,
     LocationKind,
     Place,
     Prefecture,
+    SearchCriteria,
     SearchQuery,
+    SearchStatus,
+    Sort,
 )
 
 
@@ -143,3 +148,35 @@ def test_location_describes_its_deepest_level() -> None:
     assert dumped["kind"] == "station"
     assert dumped["prefecture_name"] == "東京都"
     assert dumped["sub_area"] == {"code": "A131101", "name": "上野・御徒町・湯島"}
+
+
+YAKITORI_RANKING = SearchCriteria(genre=Genre.YAKITORI, sort=Sort.RANKING)
+
+
+def test_equal_criteria_are_complete() -> None:
+    comparison = CriteriaComparison(requested=YAKITORI_RANKING, applied=YAKITORI_RANKING)
+
+    assert comparison.status is SearchStatus.COMPLETE
+
+
+@pytest.mark.parametrize(
+    "applied",
+    [SearchCriteria(), SearchCriteria(genre=Genre.YAKITORI), SearchCriteria(sort=Sort.RANKING)],
+)
+def test_different_criteria_are_partial(applied: SearchCriteria) -> None:
+    comparison = CriteriaComparison(requested=YAKITORI_RANKING, applied=applied)
+
+    assert comparison.status is SearchStatus.PARTIAL
+
+
+def test_criteria_default_to_no_genre_and_standard_sort() -> None:
+    assert SearchCriteria() == SearchCriteria(genre=None, sort=Sort.STANDARD)
+
+
+def test_criteria_models_are_frozen() -> None:
+    comparison = CriteriaComparison(requested=SearchCriteria(), applied=SearchCriteria())
+
+    with pytest.raises(ValidationError):
+        comparison.applied = YAKITORI_RANKING
+    with pytest.raises(ValidationError):
+        YAKITORI_RANKING.genre = None

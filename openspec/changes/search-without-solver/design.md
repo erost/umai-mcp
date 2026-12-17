@@ -99,7 +99,9 @@ The fields are always present, which gives one fixed output schema for MCP struc
 | `NotFoundError` | `location_not_found` | No such place on Tabelog. (For a name, the message names it and says whether the lookup was incomplete.) |
 | `InvalidQueryError`, `InvalidPathError` | `invalid_query` | The reason from validation, which describes the user's input and is not internal. |
 
-The tool raises `ToolError(f"{code}: {message}")`. Before that, it logs `search.failed` at warning level with the code, the error class and `str(error)`, which includes the path and the technical detail. The mapping lives in `tools/`, because codes are part of the MCP contract. `tabelog/` stays free of MCP concerns, keeping dependencies pointing `tools → tabelog`.
+The tool returns `CallToolResult(is_error=True)` with the text `f"{code}: {message}"`, and declares `Annotated[CallToolResult, SearchOutcome]` so the output schema stays `SearchOutcome`. It doesn't raise `ToolError`: the SDK (`Tool.run`) re-raises every `ToolError` as `Error executing tool search_restaurants: …`, so the text would not start with its code. Before returning, it logs `search.failed` at warning level with the code, the error class and `str(error)`, which includes the path and the technical detail.
+
+The SDK also validates arguments against the input schema before the tool runs, and answers a value outside an enum with its own text. So `prefecture`, `genre` and `sort` are typed `str` in the tool and publish their enum with pydantic's `WithJsonSchema`. The schema the model sees is unchanged, and the tool validates the values itself with `parse_query`, which gives an unknown genre `invalid_query`. The mapping lives in `tools/`, because codes are part of the MCP contract. `tabelog/` stays free of MCP concerns, keeping dependencies pointing `tools → tabelog`.
 
 `invalid_query` is added to the four codes in the issue, because the existing "Tool error" scenario needs a code too. An `InvalidPathError` can't come from a validated query, so it is mapped defensively.
 
