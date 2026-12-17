@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx2
 import pytest
@@ -12,29 +13,35 @@ from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient, validate_path
 from umai_mcp.tabelog.errors import (
+    AmbiguousLocationError,
     ChallengeBlockedError,
     InvalidQueryError,
     NetworkError,
     NotFoundError,
+    ParseError,
     UpstreamError,
 )
 from umai_mcp.tabelog.models import (
+    Alternative,
     CriteriaComparison,
     Genre,
     Location,
     LocationInput,
     LocationKind,
+    Place,
     Prefecture,
     SearchCriteria,
     SearchQuery,
     SearchStatus,
     Sort,
 )
+from umai_mcp.tabelog.resolver import REDIRECT_PATH, SUGGEST_PATH, LocationResolver
 from umai_mcp.tabelog.search import (
     SearchOutcome,
     list_page_path,
     needs_list_page,
     parse_location,
+    parse_location_path,
     parse_query,
     run_search,
     search_restaurants,
@@ -105,6 +112,8 @@ TOP_PAGES = [
         {"prefecture": "tokyo", "area": "A1303", "sub_area": "A130302", "station": "R1528"},
         "/tokyo/A1303/A130302/R1528/",
     ),
+    ({"prefecture": "tokyo", "city": "C13114"}, "/tokyo/C13114/"),
+    ({"prefecture": "tokyo", "city": "C13114", "town": "C36655"}, "/tokyo/C13114/C36655/"),
 ]
 
 
@@ -144,6 +153,55 @@ def test_every_built_path_is_fetchable(sort: Sort, genre: Genre | None) -> None:
 
     validate_path(list_page_path(query))
     validate_path(top_page_path(query))
+
+
+@pytest.mark.parametrize(
+    ("criteria", "expected"),
+    [
+        ({}, "/tokyo/C13114/C36655/rstLst/"),
+        ({"genre": "yakitori"}, "/tokyo/C13114/C36655/rstLst/yakitori/"),
+        (
+            {"genre": "yakitori", "sort": "ranking"},
+            "/tokyo/C13114/C36655/rstLst/yakitori/?Srt=D&SrtT=rt&sort_mode=1",
+        ),
+    ],
+)
+def test_list_page_path_of_a_town(criteria: dict[str, str], expected: str) -> None:
+    query = parse_query({"prefecture": "tokyo", "city": "C13114", "town": "C36655"} | criteria)
+
+    assert list_page_path(query) == expected
+    assert list_page_path(parse_query({"prefecture": "tokyo", "city": "C13114"} | criteria)) == (
+        expected.replace("C36655/", "")
+    )
+
+
+@pytest.mark.parametrize(("fields", "path"), TOP_PAGES)
+def test_parse_location_path_round_trips(fields: dict[str, str], path: str) -> None:
+    where = parse_location_path(Prefecture(fields["prefecture"]), path)
+
+    assert top_page_path(parse_query(where.model_dump(exclude_none=True))) == path
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/tokyo/A1311/A131101/R1157/rstLst/",
+        "/tokyo/A1311/rstLst/yakitori/",
+        "/tokyo/A1311/?vs=1",
+        "/en/tokyo/A1311/",
+        "/osaka/A2701/",  # another prefecture
+        "/tokyo/A2701/",  # an Osaka area under tokyo
+        "/tokyo/A1311/C13114/",
+        "/tokyo/C13114/C36655/C1/",
+        "/tokyo/A131101/",
+        "/tokyo/13000001/",
+        "/tokyo",
+        "tokyo/A1311/",
+    ],
+)
+def test_parse_location_path_rejects(path: str) -> None:
+    with pytest.raises(ParseError):
+        parse_location_path(Prefecture.TOKYO, path)
 
 
 @pytest.mark.parametrize(
@@ -333,8 +391,8 @@ def tokyo() -> dict[str, str | httpx2.Response | Exception]:
 class Pages:
     """Serves pages (or canned responses) by path, 404 otherwise, and records the paths."""
 
-    def __init__(self, pages: dict[str, str | httpx2.Response | Exception]) -> None:
-        self.pages = pages
+    def __init__(self, pages: Mapping[str, str | httpx2.Response | Exception]) -> None:
+        self.pages = dict(pages)
         self.requests: list[str] = []
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
@@ -353,12 +411,45 @@ class Pages:
 @asynccontextmanager
 async def searching(
     site: Pages, solver: Callable[[httpx2.Request], httpx2.Response] | None = None
-) -> AsyncGenerator[tuple[TabelogClient, LocationCatalogue]]:
-    """A client and catalogue on `site`; with `solver`, a solver is configured."""
+) -> AsyncGenerator[tuple[TabelogClient, LocationCatalogue, LocationResolver]]:
+    """A client, catalogue and resolver on `site`; with `solver`, a solver is configured."""
     store = CatalogueStore.open(None)
     async with client_for(site, solver) as client:
-        yield client, LocationCatalogue(client, store, max_age=30 * 86_400, fetch_budget=5)
+        yield (
+            client,
+            LocationCatalogue(client, store, max_age=30 * 86_400, fetch_budget=5),
+            LocationResolver(client, store, max_age=30 * 86_400),
+        )
     store.close()
+
+
+def suggest(text: str) -> str:
+    """The suggestion path the resolver requests for `text`."""
+    return f"{SUGGEST_PATH}?{urlencode({'area': text})}"
+
+
+def suggestions(*entries: tuple[str, str, str]) -> httpx2.Response:
+    """A suggestion answer listing (name, type, typeId) entries."""
+    result = [
+        {"name": n, "type": t, "typeId": i, "latitude": 0, "longitude": 0} for n, t, i in entries
+    ]
+    return httpx2.Response(200, json={"suggestResult": result})
+
+
+def redirect_from(name: str, type_: str, type_id: str) -> str:
+    """The search-form path the resolver reads a place's redirect from."""
+    return f"{REDIRECT_PATH}?{urlencode({'sa': name, 'area_id': type_id, 'area_datatype': type_})}"
+
+
+def to(path: str) -> httpx2.Response:
+    return httpx2.Response(302, headers={"location": f"{SITE_URL}{path}rstLst/?vs=1"})
+
+
+UENO_SUGGESTED = ("上野駅", "RailroadStation", "1157")
+NAMES = {
+    suggest("上野駅"): suggestions(UENO_SUGGESTED, ("上野御徒町駅", "RailroadStation", "1937")),
+    redirect_from(*UENO_SUGGESTED): to("/tokyo/A1311/A131101/R1157/"),
+}
 
 
 def where(**fields: str) -> LocationInput:
@@ -367,14 +458,15 @@ def where(**fields: str) -> LocationInput:
 
 @pytest.mark.anyio
 async def test_yakitori_around_a_station_by_name() -> None:
-    site = Pages(tokyo())
-    async with searching(site, unused_solver) as (client, catalogue):
-        outcome = await run_search(client, catalogue, where(name="上野駅"), Genre.YAKITORI)
+    site = Pages(tokyo() | NAMES)
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client, catalogue, resolver, where(name="上野駅"), genre=Genre.YAKITORI
+        )
 
     assert site.requests == [
-        "/tokyo/",
-        "/tokyo/A1311/",
-        "/tokyo/A1311/A131101/",
+        suggest("上野駅"),
+        redirect_from(*UENO_SUGGESTED),
         UENO_STATION_YAKITORI,
     ]
     assert outcome.path == UENO_STATION_YAKITORI
@@ -393,8 +485,10 @@ async def test_yakitori_around_a_station_by_name() -> None:
 @pytest.mark.anyio
 async def test_a_search_by_codes_sends_exactly_one_request() -> None:
     site = Pages(tokyo())
-    async with searching(site, unused_solver) as (client, catalogue):
-        outcome = await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client, catalogue, resolver, where(**UENO_CODES), genre=Genre.YAKITORI
+        )
 
     assert site.requests == [UENO_STATION_YAKITORI]
     assert outcome.location_name is None
@@ -407,12 +501,12 @@ async def test_a_search_by_codes_sends_exactly_one_request() -> None:
 @pytest.mark.anyio
 async def test_a_known_wrong_pair_fails_without_a_request() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
+    async with searching(site) as (client, catalogue, resolver):
         await catalogue.children(Prefecture.TOKYO, "A1311")
         site.requests.clear()
 
         with pytest.raises(NotFoundError, match="A131101 is in A1311"):
-            await run_search(client, catalogue, where(area="A1302", sub_area="A131101"))
+            await run_search(client, catalogue, resolver, where(area="A1302", sub_area="A131101"))
 
     assert site.requests == []
 
@@ -420,8 +514,8 @@ async def test_a_known_wrong_pair_fails_without_a_request() -> None:
 @pytest.mark.anyio
 async def test_an_unknown_location_goes_to_the_site_and_is_added() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
-        outcome = await run_search(client, catalogue, where(area="A1330"))
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(client, catalogue, resolver, where(area="A1330"))
 
         assert site.requests == ["/tokyo/A1330/"]
         assert outcome.location.name == "新しいエリア"
@@ -431,9 +525,13 @@ async def test_an_unknown_location_goes_to_the_site_and_is_added() -> None:
 @pytest.mark.anyio
 async def test_zero_results_keep_and_confirm_the_location() -> None:
     site = Pages(tokyo())
-    async with searching(site, unused_solver) as (client, catalogue):
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
         outcome = await run_search(
-            client, catalogue, where(area="A1311", sub_area="A131101"), Genre.TAPIOCA
+            client,
+            catalogue,
+            resolver,
+            where(area="A1311", sub_area="A131101"),
+            genre=Genre.TAPIOCA,
         )
 
         assert outcome.total == 0
@@ -443,12 +541,12 @@ async def test_zero_results_keep_and_confirm_the_location() -> None:
 @pytest.mark.anyio
 async def test_not_found_evicts_the_location() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
+    async with searching(site) as (client, catalogue, resolver):
         await catalogue.children(Prefecture.TOKYO, "A1311")
         del site.pages["/tokyo/A1311/A131101/"]  # the site no longer has it
 
         with pytest.raises(NotFoundError):
-            await run_search(client, catalogue, where(area="A1311", sub_area="A131101"))
+            await run_search(client, catalogue, resolver, where(area="A1311", sub_area="A131101"))
 
         assert catalogue.locate(Prefecture.TOKYO, "A131101") is None
         assert catalogue.locate(Prefecture.TOKYO, "A1311") is not None
@@ -457,8 +555,8 @@ async def test_not_found_evicts_the_location() -> None:
 @pytest.mark.anyio
 async def test_a_prefecture_only_search() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
-        outcome = await run_search(client, catalogue, where())
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(client, catalogue, resolver, where())
 
     assert site.requests == ["/tokyo/"]
     assert outcome.total == 139_000
@@ -474,34 +572,122 @@ async def test_a_name_with_codes_is_an_invalid_query() -> None:
 
 @pytest.mark.anyio
 async def test_a_name_not_found() -> None:
-    site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
-        with pytest.raises(NotFoundError, match="no location in tokyo matches") as caught:
-            await run_search(client, catalogue, where(name="どこにもない"))
+    site = Pages(tokyo() | {suggest("上野"): suggestions(UENO_SUGGESTED)})
+    async with searching(site) as (client, catalogue, resolver):
+        with pytest.raises(NotFoundError, match="no place in tokyo is named 上野") as caught:
+            await run_search(client, catalogue, resolver, where(name="上野"))
 
-    assert "name='どこにもない'" in str(caught.value)
-    assert "stopped early" not in str(caught.value)
-    assert UENO_STATION_YAKITORI not in site.requests
-
-
-@pytest.mark.anyio
-async def test_a_name_not_found_within_the_budget_says_so() -> None:
-    async with searching(Pages(tokyo())) as (client, _):
-        store = CatalogueStore.open(None)
-        catalogue = LocationCatalogue(client, store, max_age=1, fetch_budget=1)
-        with pytest.raises(NotFoundError, match="stopped early, try find_locations"):
-            await run_search(client, catalogue, where(name="どこにもない駅"))
-        store.close()
+    assert caught.value.alternatives == (Alternative(name="上野駅", kind=LocationKind.STATION),)
+    assert site.requests == [suggest("上野")]  # no restaurant page
 
 
 @pytest.mark.anyio
-async def test_other_matches_are_reported() -> None:
-    async with searching(Pages(tokyo())) as (client, catalogue):
-        await catalogue.resolve(Prefecture.TOKYO, "上野駅")
-        outcome = await run_search(client, catalogue, where(name="上野"))
+async def test_an_ambiguous_name_fetches_no_restaurant_page() -> None:
+    towns = [(f"本町(東京都 区{n})", "Town", f"9000{n}") for n in range(1, 5)]
+    site = Pages(tokyo() | {suggest("本町"): suggestions(*towns)})
+    async with searching(site) as (client, catalogue, resolver):
+        with pytest.raises(AmbiguousLocationError) as caught:
+            await run_search(client, catalogue, resolver, where(name="本町"))
 
-    assert outcome.location.code == "R1157"  # 上野駅 is exactly 上野
-    assert [location.code for location in outcome.other_matches] == ["A1311", "A131101"]
+    assert [a.name for a in caught.value.alternatives] == [name for name, _, _ in towns]
+    assert site.requests == [suggest("本町")]
+
+
+@pytest.mark.anyio
+async def test_kind_narrows_the_name() -> None:
+    fuchu = [
+        ("府中町", "Area2", "A340105"),
+        ("府中町", "AddressMaster", "34302"),
+        ("府中町(広島県 府中市)", "Town", "39999"),
+    ]
+    sub_area = "/hiroshima/A3401/A340105/"
+    pages = {
+        suggest("府中町"): suggestions(*fuchu),
+        redirect_from(*fuchu[0]): to(sub_area),
+        sub_area: top_page([("/hiroshima/", "広島県"), ("/hiroshima/A3401/", "広島市")], "府中町"),
+    }
+    site = Pages(pages)
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client,
+            catalogue,
+            resolver,
+            parse_location({"prefecture": "hiroshima", "name": "府中町", "kind": "sub_area"}),
+        )
+
+    assert site.requests == [suggest("府中町"), redirect_from(*fuchu[0]), sub_area]
+    assert (outcome.location.kind, outcome.location.code) == (LocationKind.SUB_AREA, "A340105")
+
+
+@pytest.mark.anyio
+async def test_a_match_outside_the_prefecture_is_not_found() -> None:
+    honmachi = ("本町駅", "RailroadStation", "9135")
+    pages = {
+        suggest("本町駅"): suggestions(honmachi),
+        redirect_from(*honmachi): to("/osaka/A2701/A270101/R9135/"),
+    }
+    site = Pages(pages)
+    async with searching(site) as (client, catalogue, resolver):
+        with pytest.raises(NotFoundError):
+            await run_search(client, catalogue, resolver, where(name="本町駅"))
+
+    assert site.requests == [suggest("本町駅"), redirect_from(*honmachi)]
+
+
+NAKANO = ("中野区", "AddressMaster", "13114")
+NAKANO_HONMACHI = ("本町(東京都 中野区)", "Town", "36655")
+CITY_PAGES = {
+    suggest("中野区"): suggestions(NAKANO),
+    suggest("本町"): suggestions(("本町駅", "RailroadStation", "9135"), NAKANO_HONMACHI),
+    redirect_from(*NAKANO): to("/tokyo/C13114/"),
+    redirect_from(*NAKANO_HONMACHI): to("/tokyo/C13114/C36655/"),
+    "/tokyo/C13114/": top_page([TOKYO], "中野区", total=2_779),
+    "/tokyo/C13114/C36655/": top_page(
+        [TOKYO, ("/tokyo/C13114/rstLst/", "中野区")], "本町", total=231
+    ),
+}
+
+
+@pytest.mark.anyio
+async def test_ward_without_genre() -> None:
+    site = Pages(CITY_PAGES)
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(client, catalogue, resolver, where(name="中野区"))
+
+    assert site.requests[-1] == "/tokyo/C13114/"
+    assert outcome.status is SearchStatus.COMPLETE
+    assert outcome.total == 2_779
+    assert (outcome.location.kind, outcome.location.code, outcome.location.name) == (
+        LocationKind.CITY,
+        "C13114",
+        "中野区",
+    )
+
+
+@pytest.mark.anyio
+async def test_town_with_a_genre_and_no_solver() -> None:
+    site = Pages(CITY_PAGES)
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client, catalogue, resolver, where(name="本町(東京都 中野区)"), genre=Genre.YAKITORI
+        )
+
+    assert site.requests == [
+        suggest("本町"),  # the base name: tabelog.com suggests nothing for a qualified one
+        redirect_from(*NAKANO_HONMACHI),
+        "/tokyo/C13114/C36655/",
+    ]
+    assert outcome.status is SearchStatus.PARTIAL
+    assert outcome.location_name == "本町(東京都 中野区)"
+    assert outcome.location.town == Place(code="C36655", name="本町")
+    assert outcome.location.city == Place(code="C13114", name="中野区")
+
+
+def test_a_kind_without_a_name_is_an_invalid_query() -> None:
+    with pytest.raises(InvalidQueryError, match="give a name with it") as caught:
+        where(area="A1311", kind="area")
+
+    assert caught.value.fields == ("area", "kind")
 
 
 # --- page choice and fallback (search-without-solver design D1, D2) -------------
@@ -533,9 +719,9 @@ def degraded(logs: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]
 @pytest.mark.anyio
 async def test_station_without_genre_uses_the_top_page() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
+    async with searching(site) as (client, catalogue, resolver):
         with capture_logs() as logs:
-            outcome = await run_search(client, catalogue, where(**UENO_CODES))
+            outcome = await run_search(client, catalogue, resolver, where(**UENO_CODES))
 
     assert site.requests == [UENO_STATION]
     assert outcome.path == UENO_STATION
@@ -556,8 +742,8 @@ async def test_station_without_genre_uses_the_top_page() -> None:
 )
 async def test_top_page_at_every_depth(codes: dict[str, str], expected: str) -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
-        outcome = await run_search(client, catalogue, where(**codes))
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(client, catalogue, resolver, where(**codes))
 
     assert site.requests == [expected]
     assert outcome.status is SearchStatus.COMPLETE
@@ -566,10 +752,15 @@ async def test_top_page_at_every_depth(codes: dict[str, str], expected: str) -> 
 @pytest.mark.anyio
 async def test_genre_and_ranking_without_a_solver_use_the_top_page() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
+    async with searching(site) as (client, catalogue, resolver):
         with capture_logs() as logs:
             outcome = await run_search(
-                client, catalogue, where(**UENO_CODES), Genre.YAKITORI, Sort.RANKING
+                client,
+                catalogue,
+                resolver,
+                where(**UENO_CODES),
+                genre=Genre.YAKITORI,
+                sort=Sort.RANKING,
             )
 
     assert site.requests == [UENO_STATION]  # no rstLst page
@@ -586,8 +777,10 @@ async def test_genre_and_ranking_without_a_solver_use_the_top_page() -> None:
 @pytest.mark.anyio
 async def test_sort_only_without_a_solver_uses_the_top_page() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
-        outcome = await run_search(client, catalogue, where(area="A1311"), sort=Sort.REVIEW_COUNT)
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client, catalogue, resolver, where(area="A1311"), sort=Sort.REVIEW_COUNT
+        )
 
     assert site.requests == ["/tokyo/A1311/"]
     assert outcome.status is SearchStatus.PARTIAL
@@ -596,9 +789,14 @@ async def test_sort_only_without_a_solver_uses_the_top_page() -> None:
 @pytest.mark.anyio
 async def test_complete_search_with_a_working_solver() -> None:
     site = Pages(tokyo())
-    async with searching(site, unused_solver) as (client, catalogue):
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
         outcome = await run_search(
-            client, catalogue, where(**UENO_CODES), Genre.YAKITORI, Sort.RANKING
+            client,
+            catalogue,
+            resolver,
+            where(**UENO_CODES),
+            genre=Genre.YAKITORI,
+            sort=Sort.RANKING,
         )
 
     assert site.requests == [UENO_STATION_YAKITORI_RANKING]
@@ -616,9 +814,11 @@ async def test_a_failed_solve_falls_back_to_the_top_page(
     solver: Callable[[httpx2.Request], httpx2.Response], cause: str
 ) -> None:
     site = Pages(tokyo() | {UENO_STATION_YAKITORI: challenge()})
-    async with searching(site, solver) as (client, catalogue):
+    async with searching(site, solver) as (client, catalogue, resolver):
         with capture_logs() as logs:
-            outcome = await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
+            outcome = await run_search(
+                client, catalogue, resolver, where(**UENO_CODES), genre=Genre.YAKITORI
+            )
 
     assert site.requests == [UENO_STATION_YAKITORI, UENO_STATION]
     assert outcome.status is SearchStatus.PARTIAL
@@ -642,9 +842,9 @@ async def test_other_list_page_errors_do_not_fall_back(
     response: httpx2.Response | Exception, error: type[Exception]
 ) -> None:
     site = Pages(tokyo() | {UENO_STATION_YAKITORI: response})
-    async with searching(site, unused_solver) as (client, catalogue):
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
         with pytest.raises(error):
-            await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
+            await run_search(client, catalogue, resolver, where(**UENO_CODES), genre=Genre.YAKITORI)
 
     assert site.requests == [UENO_STATION_YAKITORI]
 
@@ -655,9 +855,9 @@ async def test_a_challenged_top_page_ends_the_search(
     solver: Callable[[httpx2.Request], httpx2.Response] | None,
 ) -> None:
     site = Pages({UENO_STATION_YAKITORI: challenge(), UENO_STATION: challenge()})
-    async with searching(site, solver) as (client, catalogue):
+    async with searching(site, solver) as (client, catalogue, resolver):
         with pytest.raises(ChallengeBlockedError):
-            await run_search(client, catalogue, where(**UENO_CODES), Genre.YAKITORI)
+            await run_search(client, catalogue, resolver, where(**UENO_CODES), genre=Genre.YAKITORI)
 
     expected = [UENO_STATION] if solver is None else [UENO_STATION_YAKITORI, UENO_STATION]
     assert site.requests == expected
@@ -666,10 +866,10 @@ async def test_a_challenged_top_page_ends_the_search(
 @pytest.mark.anyio
 async def test_the_top_page_confirms_the_location() -> None:
     site = Pages(tokyo())
-    async with searching(site) as (client, catalogue):
+    async with searching(site) as (client, catalogue, resolver):
         assert catalogue.locate(Prefecture.TOKYO, "R1157") is None
 
-        await run_search(client, catalogue, where(**UENO_CODES))
+        await run_search(client, catalogue, resolver, where(**UENO_CODES))
 
         assert catalogue.locate(Prefecture.TOKYO, "R1157") is not None
 

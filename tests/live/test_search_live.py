@@ -7,6 +7,8 @@ need no solver. The list-page tests are challenged, so they run only with
 """
 
 import os
+from typing import cast
+from urllib.parse import urlencode
 
 import httpx2
 import pytest
@@ -15,7 +17,14 @@ from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
-from umai_mcp.tabelog.models import Genre, SearchResults, SearchStatus
+from umai_mcp.tabelog.models import Genre, LocationKind, Prefecture, SearchResults, SearchStatus
+from umai_mcp.tabelog.resolver import (
+    REDIRECT_PATH,
+    SUGGEST_PATH,
+    Ambiguous,
+    LocationResolver,
+    Resolved,
+)
 from umai_mcp.tabelog.search import parse_location, parse_query, run_search, search_restaurants
 
 pytestmark = [pytest.mark.live, pytest.mark.anyio]
@@ -66,7 +75,10 @@ async def test_ebisu_station_without_a_solver(genre: Genre | None, status: Searc
     store = CatalogueStore.open(None)
     async with TabelogClient(Settings(), transport=transport) as client:
         catalogue = LocationCatalogue(client, store, max_age=1, fetch_budget=0)
-        outcome = await run_search(client, catalogue, parse_location(EBISU_STATION), genre)
+        resolver = LocationResolver(client, store, max_age=1)
+        outcome = await run_search(
+            client, catalogue, resolver, parse_location(EBISU_STATION), genre=genre
+        )
     store.close()
 
     assert transport.paths == [EBISU_TOP_PAGE]  # one request, never a challenged list
@@ -77,6 +89,66 @@ async def test_ebisu_station_without_a_solver(genre: Genre | None, status: Searc
     assert outcome.total > 0
     assert len(outcome.restaurants) == 20
     assert all(restaurant.id and restaurant.name for restaurant in outcome.restaurants)
+
+
+@pytest.mark.skipif(SOLVER, reason="checks the searches without a solver")
+async def test_suggestions_and_redirect_of_a_station() -> None:
+    transport = Recording()
+    async with TabelogClient(Settings(), transport=transport) as client:
+        data = await client.fetch_json(f"{SUGGEST_PATH}?{urlencode({'area': '神谷町駅'})}")
+        path = await client.read_redirect(
+            f"{REDIRECT_PATH}?"
+            + urlencode({"sa": "神谷町駅", "area_id": "2744", "area_datatype": "RailroadStation"})
+        )
+
+    first = cast("dict[str, list[dict[str, object]]]", data)["suggestResult"][0]
+    assert {
+        "name": "神谷町駅",
+        "type": "RailroadStation",
+        "typeId": "2744",
+    }.items() <= first.items()
+    assert path == "/tokyo/A1307/A130704/R2744/"
+    assert len(transport.paths) == 2  # the redirect's target was not requested
+
+
+@pytest.mark.skipif(SOLVER, reason="checks the searches without a solver")
+async def test_ward_by_name_without_a_solver() -> None:
+    transport = Recording()
+    store = CatalogueStore.open(None)
+    async with TabelogClient(Settings(), transport=transport) as client:
+        catalogue = LocationCatalogue(client, store, max_age=1, fetch_budget=0)
+        resolver = LocationResolver(client, store, max_age=86_400)
+        outcome = await run_search(
+            client, catalogue, resolver, parse_location({"prefecture": "tokyo", "name": "中野区"})
+        )
+        again = await resolver.resolve(Prefecture.TOKYO, "中野区")
+    store.close()
+
+    assert transport.paths[-1] == "/tokyo/C13114/"
+    assert len(transport.paths) == 3  # suggestions, redirect, top page; then cached
+    assert outcome.status is SearchStatus.COMPLETE
+    assert (outcome.location.kind, outcome.location.code, outcome.location.name) == (
+        LocationKind.CITY,
+        "C13114",
+        "中野区",
+    )
+    assert outcome.total > 0
+    assert isinstance(again, Resolved)
+
+
+@pytest.mark.skipif(SOLVER, reason="checks the searches without a solver")
+async def test_qualified_town_and_ambiguous_names() -> None:
+    store = CatalogueStore.open(None)
+    async with TabelogClient(Settings()) as client:
+        resolver = LocationResolver(client, store, max_age=86_400)
+        ambiguous = await resolver.resolve(Prefecture.TOKYO, "本町")
+        town = await resolver.resolve(Prefecture.TOKYO, "本町（東京都 中野区）")
+    store.close()
+
+    assert isinstance(ambiguous, Ambiguous)
+    assert "本町(東京都 中野区)" in [a.name for a in ambiguous.alternatives]
+    assert isinstance(town, Resolved)
+    assert town.path == "/tokyo/C13114/C36655/"
 
 
 @pytest.mark.skipif(not SOLVER, reason="list pages need a solver")
