@@ -5,7 +5,7 @@ from selectolax.lexbor import LexborHTMLParser
 from syrupy.assertion import SnapshotAssertion
 
 from umai_mcp.tabelog.errors import NotFoundError, ParseError
-from umai_mcp.tabelog.models import Page
+from umai_mcp.tabelog.models import LocationKind, Page, Place
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "html"
@@ -186,3 +186,45 @@ def test_page_without_breadcrumb_has_no_location() -> None:
     results = parse_restaurant_list(list_page("1", item("")))
 
     assert results.location is None
+
+
+def crumb_page(path: str, crumbs: list[tuple[str, str]], current: str) -> Page:
+    """A top page as tabelog.com shapes it in the city tree: same breadcrumb as the area tree."""
+    links = "".join(
+        f'<li class="c-breadcrumbs__item"><a href="https://tabelog.com{href}">{name}</a></li>'
+        for href, name in crumbs
+    )
+    html = (
+        "<html><head><title>グルメ</title></head><body>"
+        f'<ol class="c-breadcrumbs c-breadcrumbs--mappin">{links}'
+        f'<li class="c-breadcrumbs__item is-current">{current}</li></ol>'
+        '<div class="c-page-count">全 0 件</div><div class="js-rstlist-info"></div>'
+        "</body></html>"
+    )
+    return Page(path=path, url=f"https://tabelog.com{path}", html=html, fetched_via="direct")
+
+
+NATIONWIDE = ("/rstLst/", "全国")
+TOKYO = ("/tokyo/", "東京都")
+
+
+def test_a_city_page_names_its_city() -> None:
+    results = parse_restaurant_list(crumb_page("/tokyo/C13114/", [NATIONWIDE, TOKYO], "区1"))
+
+    assert results.location is not None
+    assert (results.location.kind, results.location.code) == (LocationKind.CITY, "C13114")
+    assert results.location.name == "区1"
+    assert results.location.area is None
+
+
+def test_a_town_page_names_its_town_and_city() -> None:
+    page = crumb_page(
+        "/tokyo/C13114/C36655/", [NATIONWIDE, TOKYO, ("/tokyo/C13114/rstLst/", "区1")], "町1"
+    )
+
+    location = parse_restaurant_list(page).location
+
+    assert location is not None
+    assert location.city == Place(code="C13114", name="区1")
+    assert location.town == Place(code="C36655", name="町1")
+    assert location.kind is LocationKind.TOWN

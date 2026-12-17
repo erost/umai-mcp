@@ -1,7 +1,7 @@
 """Pydantic domain models for Tabelog data (restaurants, reviews, ...)."""
 
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, computed_field, model_validator
 
@@ -158,6 +158,10 @@ class Sort(StrEnum):
 type AreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{4}$")]
 type SubAreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{6}$")]
 type StationCode = Annotated[str, StringConstraints(pattern=r"^R\d{1,6}$")]
+type CityCode = Annotated[str, StringConstraints(pattern=r"^C\d{1,6}$")]
+"""`C` + digits, e.g. `C13114` (中野区): a city or ward."""
+type TownCode = Annotated[str, StringConstraints(pattern=r"^C\d{1,6}$")]
+"""`C` + digits, e.g. `C36655` (本町 in 中野区): a town, always under its city."""
 
 
 class SearchStatus(StrEnum):
@@ -191,18 +195,56 @@ class CriteriaComparison(BaseModel):
 
 
 class LocationKind(StrEnum):
-    """The levels of tabelog.com's location tree, from the top."""
+    """The kinds of places on tabelog.com.
+
+    Two trees under each prefecture: area > sub-area > station, and city > town.
+    """
 
     PREFECTURE = "prefecture"
     AREA = "area"
     SUB_AREA = "sub_area"
+    CITY = "city"
+    TOWN = "town"
     STATION = "station"
 
 
-def _check_location_codes(
-    prefecture: Prefecture, area: str | None, sub_area: str | None, station: str | None
-) -> None:
+class Alternative(BaseModel):
+    """A place a name could mean, as tabelog.com spells it, for the user to choose."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    """tabelog.com's spelling, qualifier included, e.g. `本町(東京都 中野区)`."""
+    kind: LocationKind
+
+
+class _LocationCodes(Protocol):
+    """The location codes of a query or a tool's input."""
+
+    @property
+    def prefecture(self) -> Prefecture: ...
+    @property
+    def area(self) -> str | None: ...
+    @property
+    def sub_area(self) -> str | None: ...
+    @property
+    def station(self) -> str | None: ...
+    @property
+    def city(self) -> str | None: ...
+    @property
+    def town(self) -> str | None: ...
+
+
+def _check_location_codes(codes: _LocationCodes) -> None:
     """Raise `ValueError` unless the codes form a path the site could serve."""
+    prefecture, area, sub_area = codes.prefecture, codes.area, codes.sub_area
+    station, city, town = codes.station, codes.city, codes.town
+    if city is not None and area is not None:
+        msg = "a city or town can't be combined with area, sub-area or station codes"
+        raise ValueError(msg)
+    if town is not None and city is None:
+        msg = "a town needs a city"
+        raise ValueError(msg)
     if sub_area is not None and area is None:
         msg = "a sub-area needs an area"
         raise ValueError(msg)
@@ -229,16 +271,28 @@ class SearchQuery(BaseModel):
     """`A` + 6 digits, e.g. `A130204`. Not always prefixed by its area (`A2701/A270202`)."""
     station: StationCode | None = None
     """`R` + digits, e.g. `R1157`: one nationwide series, unrelated to the area code."""
+    city: CityCode | None = None
+    """A city or ward, e.g. `C13114`; never with area codes."""
+    town: TownCode | None = None
+    """A town under `city`, e.g. `C36655`."""
     genre: Genre | None = None
     sort: Sort = Sort.STANDARD
 
     @model_validator(mode="after")
     def _codes_match_the_prefecture(self) -> Self:
-        _check_location_codes(self.prefecture, self.area, self.sub_area, self.station)
+        _check_location_codes(self)
         return self
 
+    def path_codes(self) -> tuple[str, ...]:
+        """Return every location code of the path below the prefecture, from the top down."""
+        codes = (self.area, self.sub_area, self.station, self.city, self.town)
+        return tuple(code for code in codes if code is not None)
+
     def location_codes(self) -> tuple[tuple[LocationKind, str], ...]:
-        """Return the requested codes below the prefecture, from the top down."""
+        """Return the requested area-tree codes, from the top down.
+
+        Cities and towns are left out: the catalogue keeps only the area tree.
+        """
         levels = (
             (LocationKind.AREA, self.area),
             (LocationKind.SUB_AREA, self.sub_area),
@@ -254,17 +308,25 @@ class LocationInput(BaseModel):
 
     prefecture: Prefecture
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
-    """A Japanese place name, e.g. `上野駅`, resolved with the location catalogue."""
+    """A Japanese place name, e.g. `上野駅`, resolved exactly through tabelog.com's suggestions."""
+    kind: LocationKind | None = None
+    """Only this kind of place, with `name`: a filter, never a completion."""
     area: AreaCode | None = None
     sub_area: SubAreaCode | None = None
     station: StationCode | None = None
+    city: CityCode | None = None
+    town: TownCode | None = None
 
     @model_validator(mode="after")
     def _name_or_codes(self) -> Self:
-        if self.name is not None and self.area is not None:
+        codes = (self.area, self.sub_area, self.station, self.city, self.town)
+        if self.name is not None and any(code is not None for code in codes):
             msg = "give a location name or location codes, not both"
             raise ValueError(msg)
-        _check_location_codes(self.prefecture, self.area, self.sub_area, self.station)
+        if self.kind is not None and self.name is None:
+            msg = "a kind narrows a location name: give a name with it"
+            raise ValueError(msg)
+        _check_location_codes(self)
         return self
 
 
@@ -286,31 +348,41 @@ class Location(BaseModel):
     area: Place | None = None
     sub_area: Place | None = None
     station: Place | None = None
+    city: Place | None = None
+    """A city or ward; a location has a city or area levels, never both."""
+    town: Place | None = None
+
+    def _deepest(self) -> tuple[LocationKind, Place | None]:
+        levels = (
+            (LocationKind.STATION, self.station),
+            (LocationKind.SUB_AREA, self.sub_area),
+            (LocationKind.AREA, self.area),
+            (LocationKind.TOWN, self.town),
+            (LocationKind.CITY, self.city),
+        )
+        for kind, place in levels:
+            if place is not None:
+                return kind, place
+        return LocationKind.PREFECTURE, None
 
     @computed_field
     @property
     def kind(self) -> LocationKind:
         """The deepest level present."""
-        if self.station is not None:
-            return LocationKind.STATION
-        if self.sub_area is not None:
-            return LocationKind.SUB_AREA
-        if self.area is not None:
-            return LocationKind.AREA
-        return LocationKind.PREFECTURE
+        return self._deepest()[0]
 
     @computed_field
     @property
     def code(self) -> str:
         """The deepest level's code, or the prefecture slug."""
-        place = self.station or self.sub_area or self.area
+        place = self._deepest()[1]
         return self.prefecture.value if place is None else place.code
 
     @computed_field
     @property
     def name(self) -> str | None:
         """The deepest level's Japanese name."""
-        place = self.station or self.sub_area or self.area
+        place = self._deepest()[1]
         return self.prefecture.ja_name if place is None else place.name
 
     @computed_field

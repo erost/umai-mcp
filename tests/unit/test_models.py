@@ -49,6 +49,8 @@ def test_prefecture_is_looked_up_by_slug() -> None:
         {"prefecture": "okinawa", "area": "A4701", "sort": "ranking"},
         {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "R1157"},
         {"prefecture": "hokkaido", "area": "A0101", "sub_area": "A010101", "station": "R250"},
+        {"prefecture": "tokyo", "city": "C13114"},
+        {"prefecture": "tokyo", "city": "C13114", "town": "C36655", "genre": "yakitori"},
     ],
 )
 def test_valid_queries(fields: dict[str, str]) -> None:
@@ -80,6 +82,10 @@ def test_valid_queries(fields: dict[str, str]) -> None:
         {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "1157"},
         {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "R"},
         {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "R1234567"},
+        {"prefecture": "tokyo", "town": "C36655"},
+        {"prefecture": "tokyo", "area": "A1311", "city": "C13114"},
+        {"prefecture": "tokyo", "city": "13114"},
+        {"prefecture": "tokyo", "city": "C13114", "town": "C"},
     ],
 )
 def test_invalid_queries(fields: dict[str, str]) -> None:
@@ -100,11 +106,20 @@ def test_location_codes_from_the_top_down() -> None:
     assert SearchQuery(prefecture=Prefecture.TOKYO).location_codes() == ()
 
 
+def test_city_and_town_codes_are_in_the_path_but_not_the_area_tree() -> None:
+    query = SearchQuery(prefecture=Prefecture.TOKYO, city="C13114", town="C36655")
+
+    assert query.path_codes() == ("C13114", "C36655")
+    assert query.location_codes() == ()
+
+
 @pytest.mark.parametrize(
     "fields",
     [
         {"prefecture": "tokyo", "name": "上野駅"},
+        {"prefecture": "tokyo", "name": "府中町", "kind": "sub_area"},
         {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "R1157"},
+        {"prefecture": "tokyo", "city": "C13114", "town": "C36655"},
         {"prefecture": "tokyo"},
     ],
 )
@@ -122,6 +137,12 @@ def test_location_input_takes_a_name_or_codes(fields: dict[str, str]) -> None:
             "a station needs a sub-area",
         ),
         ({"prefecture": "tokio", "name": "上野駅"}, "prefecture"),
+        ({"prefecture": "tokyo", "name": "中野区", "city": "C13114"}, "not both"),
+        ({"prefecture": "tokyo", "area": "A1311", "kind": "area"}, "give a name with it"),
+        ({"prefecture": "tokyo", "kind": "station"}, "give a name with it"),
+        ({"prefecture": "tokyo", "name": "上野", "kind": "ward"}, "kind"),
+        ({"prefecture": "tokyo", "town": "C36655"}, "a town needs a city"),
+        ({"prefecture": "tokyo", "area": "A1311", "city": "C13114"}, "can't be combined"),
     ],
 )
 def test_location_input_rejects(fields: dict[str, str], reason: str) -> None:
@@ -180,3 +201,27 @@ def test_criteria_models_are_frozen() -> None:
         comparison.applied = YAKITORI_RANKING
     with pytest.raises(ValidationError):
         YAKITORI_RANKING.genre = None
+
+
+def test_city_and_town_are_the_deepest_levels() -> None:
+    city = Location(prefecture=Prefecture.TOKYO, city=Place(code="C13114", name="中野区"))
+    town = Location(
+        prefecture=Prefecture.TOKYO,
+        city=Place(code="C13114", name="中野区"),
+        town=Place(code="C36655", name="本町"),
+    )
+
+    assert (city.kind, city.code, city.name) == (LocationKind.CITY, "C13114", "中野区")
+    assert (town.kind, town.code, town.name) == (LocationKind.TOWN, "C36655", "本町")
+    assert town.model_dump()["prefecture_name"] == "東京都"
+
+
+def test_location_kinds_in_order() -> None:
+    assert [kind.value for kind in LocationKind] == [
+        "prefecture",
+        "area",
+        "sub_area",
+        "city",
+        "town",
+        "station",
+    ]
