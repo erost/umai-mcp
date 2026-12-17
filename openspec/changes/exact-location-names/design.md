@@ -12,7 +12,7 @@ Current state:
 - `run_search` resolves a name with `LocationCatalogue.resolve`. That ranks catalogue entries (exact, prefix, substring) and, without an exact match, crawls location pages within `catalogue_fetch_budget`. It then searches the best match, even a partial one, and lists the rest in `other_matches`.
 - `TabelogClient.fetch_page` returns HTML pages, follows redirects (`follow_redirects=True`) and caches by path.
 - `Location` has levels `area`, `sub_area` and `station`. `LocationKind` has `prefecture`, `area`, `sub_area` and `station`. `SearchQuery` takes A and R codes only.
-- After `search-without-solver`, tool errors are `ToolError(f"{code}: {message}")`. The SDK returns them as `is_error=True` with that text.
+- After `search-without-solver`, `search_restaurants` returns its errors as `CallToolResult(is_error=True)` with the text `f"{code}: {message}"`, rather than raising `ToolError`, because the SDK prefixes a raised `ToolError` with `Error executing tool …`. It also validates `prefecture`, `genre` and `sort` itself (typed `str`, enum published with `WithJsonSchema`), so bad values are `invalid_query` too.
 
 Findings, checked 2026-12-16 (comments on #34, script `probe34.py`), with the solver off and no challenge on any of these:
 - **Suggestions:** `GET /web-api/v1/search-suggestions/area?area=<text>` returns `suggestResult: [{name, type, typeId, latitude, longitude}]`. It matches substrings, nationwide, and returns at most about 10 entries.
@@ -114,7 +114,7 @@ Entries older than `UMAI_MCP_CATALOGUE_MAX_AGE` count as missing.
 
 ### D7. Typed JSON errors
 
-`tools/search.py` replaces `search-without-solver`'s `ToolError(f"{code}: {message}")` with `ToolError(json.dumps(payload, ensure_ascii=False))`. The SDK puts the text in `content` with `is_error=True`. `structuredContent` stays unset, so the published output schema keeps describing successful replies only. Many hosts give the model only the text anyway.
+`tools/search.py` replaces `search-without-solver`'s `f"{code}: {message}"` text with `json.dumps(payload, ensure_ascii=False)`, still returned as `CallToolResult(is_error=True)`: a raised `ToolError` would be prefixed by the SDK, and the text would no longer be a JSON object. `structuredContent` stays unset, so the published output schema keeps describing successful replies only. Many hosts give the model only the text anyway.
 
 | Code | Fields | From |
 |---|---|---|

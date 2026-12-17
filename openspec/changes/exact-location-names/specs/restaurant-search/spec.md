@@ -39,7 +39,7 @@ When `search_restaurants` fails, the tool SHALL return an error result whose tex
 - **WHEN** a search's top page is challenged
 - **THEN** the tool returns an error whose text is `{"error": "tabelog_blocked"}`
 
-#### Scenario: Unknown location by codes
+#### Scenario: Unknown location
 - **WHEN** a search is made by codes for a location that tabelog.com answers "page not found"
 - **THEN** the tool returns an error whose text is `{"error": "location_not_found", "alternatives": []}`
 
