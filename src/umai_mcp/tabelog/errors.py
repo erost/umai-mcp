@@ -5,13 +5,17 @@ reading a fetched page is one of these, so tool adapters can turn them into
 clear messages for the user with a single `except TabelogError`.
 """
 
+from typing import Literal
+
 
 class TabelogError(Exception):
     """A Tabelog lookup failed. `path` names the page, or describes the query."""
 
     def __init__(self, path: str, message: str) -> None:
-        """Remember the requested path and build the message."""
+        """Remember the requested path and the message, and join them."""
         self.path = path
+        self.message = message
+        """What went wrong, without the path."""
         super().__init__(f"{message}: {path}")
 
 
@@ -19,8 +23,17 @@ class InvalidPathError(TabelogError):
     """The path is not one this server may fetch (locale prefix, robots.txt, not a path)."""
 
 
+type ChallengeCause = Literal["solver_off", "solver_failed", "still_challenged"]
+"""Why a challenge could not be solved: no solver, the solver failed, or it was challenged again."""
+
+
 class ChallengeBlockedError(TabelogError):
     """Cloudflare answered with a bot challenge that could not be solved."""
+
+    def __init__(self, path: str, message: str, cause: ChallengeCause) -> None:
+        """Remember why the challenge could not be solved."""
+        self.cause: ChallengeCause = cause
+        super().__init__(path, message)
 
 
 class NotFoundError(TabelogError):
