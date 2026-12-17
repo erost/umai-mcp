@@ -183,6 +183,11 @@ class TabelogClient:
         return self._http.is_closed
 
     @property
+    def can_solve(self) -> bool:
+        """Whether a challenged page can be retried through a solver (a solver is configured)."""
+        return self._solver is not None
+
+    @property
     def clearance(self) -> Clearance | None:
         """The solver clearance currently held (`reuse` mode), if any."""
         return self._clearance
@@ -257,6 +262,7 @@ class TabelogClient:
                 raise ChallengeBlockedError(
                     path,
                     f"{BLOCKED} (set UMAI_MCP_SOLVER_MODE to retry through a solver)",
+                    "solver_off",
                 )
             return await self._solve(path, self._solver)
         if response.status_code == HTTPStatus.NOT_FOUND:
@@ -295,14 +301,14 @@ class TabelogClient:
         except httpx2.TransportError as error:
             log.warning("tabelog.solver", path=path, outcome="unreachable")
             msg = f"{BLOCKED}; the solver failed ({type(error).__name__})"
-            raise ChallengeBlockedError(path, msg) from error
+            raise ChallengeBlockedError(path, msg, "solver_failed") from error
         duration = round(self._clock() - started, 3)
         try:
             reply = _SolverReply.model_validate_json(response.content)
         except ValidationError as error:
             log.warning("tabelog.solver", path=path, outcome="unreadable", duration=duration)
             msg = f"{BLOCKED}; the solver answered HTTP {response.status_code}"
-            raise ChallengeBlockedError(path, msg) from error
+            raise ChallengeBlockedError(path, msg, "solver_failed") from error
         solution = reply.solution
         if reply.status != "ok" or solution is None:
             log.warning(
@@ -313,11 +319,11 @@ class TabelogClient:
                 duration=duration,
             )
             msg = f"{BLOCKED}; the solver failed ({reply.message or reply.status})"
-            raise ChallengeBlockedError(path, msg)
+            raise ChallengeBlockedError(path, msg, "solver_failed")
         if looks_like_challenge(solution.response):
             log.warning("tabelog.solver", path=path, outcome="still_challenged", duration=duration)
             msg = f"{BLOCKED}; the solver did not get past it"
-            raise ChallengeBlockedError(path, msg)
+            raise ChallengeBlockedError(path, msg, "still_challenged")
         log.info(
             "tabelog.solver", path=path, outcome="solved", status=solution.status, duration=duration
         )

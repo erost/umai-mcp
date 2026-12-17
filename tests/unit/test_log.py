@@ -1,10 +1,18 @@
 import json
 import logging
+from collections.abc import Iterator
 
 import pytest
 import structlog
 
 from umai_mcp.log import configure_logging
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging() -> Iterator[None]:
+    """Undo `configure_logging`: it binds structlog to this test's captured stderr."""
+    yield
+    structlog.reset_defaults()
 
 
 def test_structlog_writes_json_to_stderr_only(capsys: pytest.CaptureFixture[str]) -> None:

@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
+import structlog
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -13,6 +14,8 @@ from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tools import locations, search
+
+log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
 
 SERVER_NAME = "umai-mcp"
 INSTRUCTIONS = (
@@ -35,6 +38,13 @@ def create_server(
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer[AppContext]) -> AsyncGenerator[AppContext]:
+        if settings.solver_mode == "off":
+            log.warning(
+                "solver.off",
+                setting="UMAI_MCP_SOLVER_MODE",
+                detail="no solver configured: searches needing a genre or a sort order "
+                "are served without them",
+            )
         store = CatalogueStore.open(settings.data_dir)
         try:
             async with client_factory(settings) as client:

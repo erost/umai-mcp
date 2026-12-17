@@ -4,6 +4,7 @@ from pathlib import Path
 import anyio
 import pytest
 from mcp import Client
+from structlog.testing import capture_logs
 
 from umai_mcp import __version__
 from umai_mcp.config import ConfigurationError, Settings
@@ -58,6 +59,30 @@ async def test_server_owns_the_tabelog_client() -> None:
         assert not client.is_closed
 
     assert client.is_closed
+
+
+@pytest.mark.anyio
+async def test_startup_warns_once_without_a_solver(capsys: pytest.CaptureFixture[str]) -> None:
+    with capture_logs() as logs:
+        async with Client(create_server(Settings(solver_mode="off"))):
+            pass
+
+    warnings = [entry for entry in logs if entry["event"] == "solver.off"]
+    assert len(warnings) == 1
+    assert warnings[0]["log_level"] == "warning"
+    assert warnings[0]["setting"] == "UMAI_MCP_SOLVER_MODE"
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.anyio
+async def test_startup_does_not_warn_with_a_solver() -> None:
+    settings = Settings.model_validate({"solver_mode": "solve", "solver_url": "http://solver:8191"})
+
+    with capture_logs() as logs:
+        async with Client(create_server(settings)):
+            pass
+
+    assert [entry for entry in logs if entry["event"] == "solver.off"] == []
 
 
 def test_transport_security_is_always_enabled() -> None:

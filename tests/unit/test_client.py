@@ -219,6 +219,7 @@ async def test_challenge_without_solver_is_blocked(*, header: bool) -> None:
             await client.fetch_page("/tokyo/A1301/A130101/13002251/")
 
     assert "UMAI_MCP_SOLVER_MODE" in str(raised.value)
+    assert raised.value.cause == "solver_off"
 
 
 @pytest.mark.anyio
@@ -397,23 +398,38 @@ async def test_unchallenged_page_never_calls_the_solver() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "reply",
+    ("reply", "cause"),
     [
-        httpx2.Response(500, json={"status": "error", "message": "Challenge not solved"}),
-        httpx2.Response(200, json={"status": "ok", "message": ""}),
-        httpx2.Response(502, text="<html>Bad Gateway</html>"),
-        httpx2.ReadTimeout("solver timed out"),
-        httpx2.ConnectError("solver down"),
-        solved(CHALLENGE_HTML),
+        (
+            httpx2.Response(500, json={"status": "error", "message": "Challenge not solved"}),
+            "solver_failed",
+        ),
+        (httpx2.Response(200, json={"status": "ok", "message": ""}), "solver_failed"),
+        (httpx2.Response(502, text="<html>Bad Gateway</html>"), "solver_failed"),
+        (httpx2.ReadTimeout("solver timed out"), "solver_failed"),
+        (httpx2.ConnectError("solver down"), "solver_failed"),
+        (solved(CHALLENGE_HTML), "still_challenged"),
     ],
     ids=["error-status", "no-solution", "unreadable", "timeout", "unreachable", "still-challenged"],
 )
-async def test_solver_failures_are_blocked(reply: httpx2.Response | Exception) -> None:
+async def test_solver_failures_are_blocked(reply: httpx2.Response | Exception, cause: str) -> None:
     async with make_client(Recorder(challenge()), solver=Recorder(reply)) as client:
         with pytest.raises(ChallengeBlockedError) as raised:
             await client.fetch_page("/tokyo/A1301/A130101/13002251/")
 
     assert "the solver" in str(raised.value)
+    assert raised.value.cause == cause
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [("off", False), ("solve", True), ("reuse", True)],
+)
+async def test_can_solve_only_with_a_configured_solver(mode: str, *, expected: bool) -> None:
+    solver_url = None if mode == "off" else SOLVER_URL
+    async with make_client(Recorder(ok()), solver_mode=mode, solver_url=solver_url) as client:
+        assert client.can_solve is expected
 
 
 @pytest.mark.anyio
