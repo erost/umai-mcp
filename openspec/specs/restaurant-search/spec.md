@@ -11,15 +11,15 @@ A search SHALL take a prefecture, which MUST be one of the 47 supported prefectu
 
 #### Scenario: Prefecture only
 - **WHEN** a search is made for prefecture `tokyo` with no area and no genre
-- **THEN** the page requested is `/tokyo/rstLst/`
+- **THEN** the page requested is `/tokyo/`
 
 #### Scenario: Prefecture, area and sub-area
-- **WHEN** a search is made for prefecture `tokyo`, area `A1302` and sub-area `A130204`
-- **THEN** the page requested starts with `/tokyo/A1302/A130204/rstLst/`
+- **WHEN** a search is made for prefecture `tokyo`, area `A1302` and sub-area `A130204`, with no genre
+- **THEN** the page requested is `/tokyo/A1302/A130204/`
 
 #### Scenario: Station
 - **WHEN** a search is made for prefecture `tokyo`, area `A1311`, sub-area `A131101` and station `R1157`, with no genre
-- **THEN** the page requested is `/tokyo/A1311/A131101/R1157/rstLst/`
+- **THEN** the page requested is `/tokyo/A1311/A131101/R1157/`
 
 #### Scenario: Sub-area without area is rejected
 - **WHEN** a search gives sub-area `A130204` but no area
@@ -41,8 +41,8 @@ A search SHALL take a prefecture, which MUST be one of the 47 supported prefectu
 Each prefecture has a two-digit code (`01` Hokkaido to `47` Okinawa; `13` is Tokyo). An area code's first two digits SHALL equal the prefecture's code, and a sub-area code's first two digits SHALL equal the area's. The system SHALL NOT require a sub-area code to start with the full area code, because tabelog.com files some sub-areas under a city area with a different code. Before any request is sent, the system SHALL reject a query that breaks these rules with an invalid-query error.
 
 #### Scenario: Sub-area filed under a city area is accepted
-- **WHEN** a search is made for prefecture `osaka`, area `A2701` (Osaka city) and sub-area `A270202` (Namba)
-- **THEN** the page requested starts with `/osaka/A2701/A270202/rstLst/`
+- **WHEN** a search is made for prefecture `osaka`, area `A2701` (Osaka city) and sub-area `A270202` (Namba), with no genre
+- **THEN** the page requested is `/osaka/A2701/A270202/`
 
 #### Scenario: Area from another prefecture is rejected
 - **WHEN** a search gives prefecture `osaka` and area `A1302`
@@ -53,13 +53,15 @@ Each prefecture has a two-digit code (`01` Hokkaido to `47` Okinawa; `13` is Tok
 - **THEN** it fails with an invalid-query error and no request is sent
 
 ### Requirement: Genre comes from a supported set
-A search SHALL accept an optional genre, which MUST be one of the supported genre slugs (for example `udon`, `ramen`, `sushi`, `izakaya`). The system SHALL place the genre as the path segment after `rstLst/`, whatever the depth of the location: prefecture, area, sub-area or station. Before any request is sent, it SHALL reject any other value with an invalid-query error.
+A search SHALL accept an optional genre, which MUST be one of the supported genre slugs (for example `udon`, `ramen`, `sushi`, `izakaya`). On the list page, the system SHALL place the genre as the path segment after `rstLst/`, whatever the depth of the location: prefecture, area, sub-area or station. Before any request is sent, it SHALL reject any other value with an invalid-query error.
 
 #### Scenario: Genre in the path
+- **GIVEN** a solver is configured
 - **WHEN** a search is made for prefecture `tokyo`, area `A1302` and genre `udon`
 - **THEN** the page requested starts with `/tokyo/A1302/rstLst/udon/`
 
 #### Scenario: Genre at every location depth
+- **GIVEN** a solver is configured
 - **WHEN** a search for genre `yakitori` is made for `tokyo`; for `tokyo` / `A1311`; for `tokyo` / `A1311` / `A131101`; and for `tokyo` / `A1311` / `A131101` / `R1157`
 - **THEN** the pages requested start with `/tokyo/rstLst/yakitori/`, `/tokyo/A1311/rstLst/yakitori/`, `/tokyo/A1311/A131101/rstLst/yakitori/` and `/tokyo/A1311/A131101/R1157/rstLst/yakitori/` respectively
 
@@ -68,9 +70,10 @@ A search SHALL accept an optional genre, which MUST be one of the supported genr
 - **THEN** it fails with an invalid-query error and no request is sent
 
 ### Requirement: Sort orders use the site's own parameters
-A search SHALL take one of four sort orders: `standard` (the default), `ranking`, `review_count` and `new_open`. Each SHALL be sent with the same query parameters as the matching sort link on tabelog.com. `standard` SHALL send no sort parameters.
+A search SHALL take one of four sort orders: `standard` (the default), `ranking`, `review_count` and `new_open`. On the list page, each SHALL be sent with the same query parameters as the matching sort link on tabelog.com. `standard` SHALL send no sort parameters. The top page SHALL always be requested without sort parameters.
 
 #### Scenario: Ranking sort reproduces the issue's example
+- **GIVEN** a solver is configured
 - **WHEN** a search is made for prefecture `tokyo`, area `A1302`, genre `udon` and sort `ranking`
 - **THEN** the page requested is `/tokyo/A1302/rstLst/udon/?Srt=D&SrtT=rt&sort_mode=1`
 
@@ -79,18 +82,19 @@ A search SHALL take one of four sort orders: `standard` (the default), `ranking`
 - **THEN** the page requested has no query string
 
 #### Scenario: Other sort orders
+- **GIVEN** a solver is configured
 - **WHEN** a search is made with sort `review_count` or `new_open`
 - **THEN** the query string is `Srt=D&SrtT=rvcn` or `Srt=D&SrtT=nod` respectively
 
 ### Requirement: Only the first page of results is fetched
-A search SHALL fetch exactly one restaurant list page, the first page of results, through the server's tabelog.com access layer. It SHALL NOT follow pagination. A search given by codes SHALL send no other request; only resolving a location name MAY fetch location pages first.
+A search SHALL fetch the first page of results only, from the list page or the location's top page, through the server's tabelog.com access layer. It SHALL NOT follow pagination. A search given by codes SHALL send one request, or two when a challenged list page falls back to the top page; only resolving a location name MAY fetch location pages first.
 
 #### Scenario: One request per search
 - **WHEN** a search by codes matches more restaurants than fit on one page
 - **THEN** exactly one page is fetched, and the result holds only the restaurants listed on it
 
 #### Scenario: Access errors pass through
-- **WHEN** fetching the search page fails, for example because it is challenged with no solver configured
+- **WHEN** fetching the search page fails with a network, upstream or not-found error
 - **THEN** the search fails with the same error the access layer raised
 
 ### Requirement: Search returns the listed restaurants and the total count
@@ -150,21 +154,27 @@ Before any request is sent, a search SHALL fail with a not-found error when the 
 #### Scenario: Unknown location goes to the site
 - **GIVEN** the catalogue does not know area `A1330`
 - **WHEN** a search is made for `tokyo` and area `A1330`
-- **THEN** the list page is requested, and `A1330` is added to the catalogue if the page is a restaurant list
+- **THEN** the page `/tokyo/A1330/` is requested, and `A1330` is added to the catalogue if the page is a restaurant list
 
 ### Requirement: Successful searches confirm their location
-When a search returns a restaurant list, the system SHALL mark each requested location as confirmed now, adding it to the catalogue if it was unknown. A list with zero matching restaurants SHALL count as success. Confirmation SHALL use only the fetched list page and SHALL NOT send any other request.
+When a search returns a restaurant list, from a list page or a top page, the system SHALL mark each requested location as confirmed now, adding it to the catalogue if it was unknown. A list with zero matching restaurants SHALL count as success. Confirmation SHALL use only the fetched page and SHALL NOT send any other request.
 
 #### Scenario: Zero results keep the location
 - **GIVEN** the catalogue knows sub-area `A130204`
 - **WHEN** a search for tapioca in `tokyo` / `A1302` / `A130204` returns 「全0件」
 - **THEN** `A130204` stays in the catalogue and its confirmation time is updated
 
+#### Scenario: Top page confirms the location
+- **GIVEN** the catalogue does not know station `R1528`
+- **WHEN** a search for `tokyo` / `A1303` / `A130302` / `R1528` with no genre returns the top page's restaurants
+- **THEN** `R1528` is in the catalogue, confirmed now
+
 ### Requirement: Search location can be given by name
 A search SHALL accept, instead of area, sub-area and station codes, a prefecture and a Japanese location name. The name SHALL be resolved with the location catalogue, and the search SHALL use the codes of the best match. When no location matches, the search SHALL fail with a not-found error that says whether the lookup was incomplete. A search that gives both a name and codes SHALL fail as an invalid query.
 
 #### Scenario: Yakitori around a station
 - **GIVEN** the catalogue knows station `R1157` (上野駅) under `A1311` / `A131101`
+- **AND** a solver is configured
 - **WHEN** a search is made for yakitori in `tokyo` with location name `上野駅`
 - **THEN** the page requested starts with `/tokyo/A1311/A131101/R1157/rstLst/yakitori/`
 
@@ -177,12 +187,109 @@ A search SHALL accept, instead of area, sub-area and station codes, a prefecture
 - **THEN** it fails with a not-found error naming the location name
 
 ### Requirement: The search_restaurants tool runs a search
-The server SHALL offer an MCP tool `search_restaurants` with a prefecture, a location given either as codes or as a name, an optional genre and an optional sort order. It SHALL return the total count, the listed restaurants and the location that was searched, with codes and names. Invalid-query, not-found, access and parse errors SHALL be reported as tool errors with their message.
+The server SHALL offer an MCP tool `search_restaurants` with a prefecture, a location given either as codes or as a name, an optional genre and an optional sort order. It SHALL return the status, the requested and applied criteria, the total count, the listed restaurants and the location that was searched, with codes and names. Every failure SHALL be reported as a tool error with an error code.
 
 #### Scenario: Tool search
 - **WHEN** `search_restaurants` is called with prefecture `tokyo`, location `上野駅` and genre `yakitori`
-- **THEN** the result holds the total count, the restaurants of the first page, and the location searched: station `R1157` 上野駅 in sub-area `A131101` and area `A1311`
+- **THEN** the result holds the status, the criteria, the total count, the restaurants of the first page, and the location searched: station `R1157` 上野駅 in sub-area `A131101` and area `A1311`
 
 #### Scenario: Tool error
 - **WHEN** `search_restaurants` is called with genre `pizza/2`
-- **THEN** the tool call returns an error that says the query is invalid
+- **THEN** the tool call returns an error whose text starts with `invalid_query: `
+
+### Requirement: Searches without genre or sort use the location's top page
+A search with no genre and the `standard` sort SHALL fetch the location's top page: the location path with no `rstLst/` segment and no query string, at every depth (prefecture, area, sub-area, station). It SHALL NOT need a solver, and it SHALL be reported as complete.
+
+#### Scenario: Station without genre
+- **GIVEN** the solver mode is `off`
+- **WHEN** a search is made for `tokyo` / `A1303` / `A130302` / `R1528` with no genre and the `standard` sort
+- **THEN** exactly one page is requested, `/tokyo/A1303/A130302/R1528/`
+- **AND** the result holds the location's total and the restaurants listed on that page
+
+#### Scenario: Top page at every depth
+- **GIVEN** the solver mode is `off`
+- **WHEN** a search with no genre and the `standard` sort is made for `tokyo`; for `tokyo` / `A1303`; and for `tokyo` / `A1303` / `A130302`
+- **THEN** the pages requested are `/tokyo/`, `/tokyo/A1303/` and `/tokyo/A1303/A130302/` respectively
+
+### Requirement: Without a solver, a search needing a list page uses the top page
+When a search has a genre or a sort other than `standard` and the solver mode is `off`, the system SHALL NOT request the list page. It SHALL fetch the location's top page instead, with one request, and report the result as partial.
+
+#### Scenario: Genre and ranking without a solver
+- **GIVEN** the solver mode is `off`
+- **WHEN** a search is made for `tokyo` / `A1303` / `A130302` / `R1528` with genre `yakitori` and sort `ranking`
+- **THEN** no `rstLst` page is requested, and exactly one page is requested: `/tokyo/A1303/A130302/R1528/`
+- **AND** the result is partial
+
+#### Scenario: Sort only without a solver
+- **GIVEN** the solver mode is `off`
+- **WHEN** a search is made for `tokyo` / `A1303` with no genre and sort `review_count`
+- **THEN** the page requested is `/tokyo/A1303/`, with no query string, and the result is partial
+
+### Requirement: A failed solve falls back to the top page
+When a search's list page fails with a challenge-blocked error while a solver is configured, the system SHALL fetch the location's top page and report the result as partial. A search SHALL send at most two requests for its results, and the second only after a challenge-blocked list page. Not-found, upstream, network and parse errors SHALL NOT trigger the fallback.
+
+#### Scenario: Solver fails
+- **GIVEN** the solver mode is `solve` and the solver fails, times out, or does not get past the challenge
+- **WHEN** a search is made for `tokyo` / `A1303` / `A130302` / `R1528` with genre `yakitori`
+- **THEN** the list page is tried first, then `/tokyo/A1303/A130302/R1528/` is requested
+- **AND** the result is partial and holds the restaurants of the top page
+
+#### Scenario: Not found is not a fallback
+- **GIVEN** the solver mode is `solve`
+- **WHEN** the list page of a search is answered "page not found"
+- **THEN** the search fails with a not-found error, and the top page is not requested
+
+#### Scenario: Top page challenged too
+- **GIVEN** the solver mode is `off`, or the solver fails
+- **WHEN** the top page requested by a search is challenged
+- **THEN** the search fails with a challenge-blocked error, and no further request is sent
+
+### Requirement: Search outcome reports requested and applied criteria
+Every search result SHALL include `criteria`, with `requested` and `applied`, each holding a `genre` (or none) and a `sort`. It SHALL also include `status`: `complete` when `applied` equals `requested`, `partial` otherwise. Both fields SHALL be present in every result. The result SHALL NOT carry an explanatory note or name the cause. The total SHALL count the restaurants matching the applied criteria.
+
+#### Scenario: Complete search
+- **GIVEN** a solver is configured and works
+- **WHEN** a search is made with genre `yakitori` and sort `ranking`
+- **THEN** `status` is `complete`, and `criteria.requested` and `criteria.applied` are both genre `yakitori` and sort `ranking`
+
+#### Scenario: Partial search
+- **GIVEN** the solver mode is `off`
+- **WHEN** a search is made for `tokyo` / `A1303` / `A130302` / `R1528` with genre `yakitori` and sort `ranking`
+- **THEN** `status` is `partial`, `criteria.requested` is genre `yakitori` and sort `ranking`, and `criteria.applied` is no genre and sort `standard`
+- **AND** the total is the number of restaurants of the location, not of yakitori restaurants
+
+#### Scenario: Plain search
+- **WHEN** a search is made with no genre and the `standard` sort, and succeeds
+- **THEN** `status` is `complete`, and `criteria.requested` and `criteria.applied` are both no genre and sort `standard`
+
+### Requirement: Degraded searches are logged with their cause
+When a search falls back to the top page, the system SHALL log a warning naming the search's location path and the cause: `solver_off`, `solver_failed` or `still_challenged`. The cause SHALL NOT appear in the search result.
+
+#### Scenario: Fallback without a solver is logged
+- **GIVEN** the solver mode is `off`
+- **WHEN** a search with genre `yakitori` falls back to the top page
+- **THEN** a warning with cause `solver_off` is logged to stderr
+
+#### Scenario: Fallback after a failed solve is logged
+- **GIVEN** the solver mode is `solve`
+- **WHEN** the solver returns another challenge and the search falls back to the top page
+- **THEN** a warning with cause `still_challenged` is logged
+
+### Requirement: Failed searches are reported with error codes
+When `search_restaurants` fails, the tool SHALL return an error result whose text starts with a stable code followed by `: ` and a short message in plain words. The text SHALL NOT mention Cloudflare, the solver, HTTP statuses or paths. The codes SHALL be: `tabelog_unreachable` (network failure or timeout), `tabelog_unavailable` (an error status or an unreadable page), `tabelog_blocked` (challenged with no fallback left), `location_not_found` and `invalid_query`. The details SHALL be logged.
+
+#### Scenario: Network failure
+- **WHEN** tabelog.com cannot be reached during a search
+- **THEN** the tool returns an error whose text starts with `tabelog_unreachable: `
+
+#### Scenario: Server error
+- **WHEN** tabelog.com answers a search with status 503
+- **THEN** the tool returns an error whose text starts with `tabelog_unavailable: ` and does not contain `503`
+
+#### Scenario: Blocked even on the top page
+- **WHEN** a search's top page is challenged
+- **THEN** the tool returns an error whose text starts with `tabelog_blocked: ` and contains neither `Cloudflare` nor `solver`
+
+#### Scenario: Unknown location
+- **WHEN** a search is made for a location that tabelog.com answers "page not found"
+- **THEN** the tool returns an error whose text starts with `location_not_found: ` and does not contain the requested path
