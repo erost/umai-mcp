@@ -120,18 +120,12 @@ The location fixtures (`location_*.html`) keep only what the location parser rea
 
 The capture is made with `scripts/capture_fixture.py` with the solver off, which works because top pages aren't challenged.
 
-### D8. README and a compose `solver` profile
+### D8. README only, no solver in compose
 
-- **README:**
-  - The "Cloudflare challenges" section gets a table of what works without a solver: every location in the default order, and partial results for genre or sort.
-  - It says how to enable a solver.
-  - It documents `status` and `criteria` and the error codes.
-- **`compose.yaml`:** gets a `solver` service under `profiles: ["solver"]`.
-  - It uses a FlareSolverr-compatible image pinned to an exact tag, never `latest`.
-  - It joins the default network.
-  - `docker compose --profile solver up -d` plus `UMAI_MCP_SOLVER_MODE=solve` and `UMAI_MCP_SOLVER_URL=http://solver:8191` gives "with a solver" in one command. The compose file sets those on the `umai-mcp` service from variables that default to off, so the plain `docker compose up -d` stays solver-less.
+- **README:** the "Cloudflare challenges" section says what works without a solver: every location in the default order, and partial results for genre or sort. It documents `status` and `criteria` and the error codes.
+- **No solver is publicised.** The docs, examples and `compose.yaml` name no solver product and give no recipe for running one, the direction the project has taken so far. The solver settings stay documented only as configuration variables. `compose.yaml` is unchanged.
 
-Naming a product in docs and compose is fine. Only messages and logs must not name one (existing requirement).
+*Alternative considered:* an opt-in `solver` profile in `compose.yaml` with a pinned solver image, documented in the README. Rejected in review: it advertises bypassing tabelog.com's bot protection, which the project avoids.
 
 ## Risks / Trade-offs
 
@@ -143,9 +137,8 @@ Naming a product in docs and compose is fine. Only messages and logs must not na
 
 ## Migration Plan
 
-No data migration is needed: the catalogue schema is unchanged. Rollback is the previous image. The compose profile is opt-in, so existing `docker compose up -d` setups behave the same apart from the new search behaviour.
+No data migration is needed: the catalogue schema is unchanged. Rollback is the previous image. `compose.yaml` is unchanged.
 
 ## Open Questions
 
-- **The exact solver image tag for the compose profile:** pick the current release at implementation time, and note it in the README.
 - **Final wording of the error messages:** provisional by decision. It can be refined without changing the codes or the specs.

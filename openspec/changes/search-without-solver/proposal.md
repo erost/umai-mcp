@@ -16,9 +16,7 @@ A location's top page (`/tokyo/`, `/tokyo/A1303/`, `/tokyo/A1303/A130302/`, `/to
 - **Partial results are explicit**: every `search_restaurants` reply gains `status` (`"complete"` or `"partial"`) and `criteria`, holding `requested` and `applied` (`genre`, `sort`). The reply carries no explanatory note and doesn't mention the cause. `total` counts what was applied.
 - **Error codes**: a search that fails altogether returns an MCP error result. Its text starts with a stable code (`tabelog_unreachable`, `tabelog_unavailable`, `tabelog_blocked`, `location_not_found`, `invalid_query`) followed by a few plain words. It doesn't mention Cloudflare, the solver, HTTP statuses or paths.
 - **Operator visibility**: every degraded search logs a warning with its cause (`solver_off`, `solver_failed`, `still_challenged`). The server logs one warning at startup when the solver is off.
-- **Docs**:
-  - The README says what works without a solver and how to run one.
-  - `compose.yaml` gets an opt-in `solver` profile that starts a solver next to the server.
+- **Docs**: the README says what works without a solver, and documents the reply fields and the error codes. It names no solver product and gives no recipe for running one; `compose.yaml` stays solver-free.
 - **Behaviour changes for existing clients**:
   - A plain search now requests `/<location>/`, not `/<location>/rstLst/`.
   - Tool error texts change to the coded form.
@@ -51,11 +49,9 @@ A location's top page (`/tokyo/`, `/tokyo/A1303/`, `/tokyo/A1303/A130302/`, `/to
   - `tools/search.py`: error codes and logging of the details.
   - `server.py`: the startup warning.
 - Fixtures: a synthetic station top page that keeps both the restaurant list markup and the location markup, with a snapshot test. No real tabelog.com page is committed.
-- Docs and container:
-  - README sections for the solver and the reply.
-  - A `solver` profile in `compose.yaml`, validated by `mise run compose:config`.
+- Docs: README sections on searching without a solver and on the reply. `compose.yaml` is unchanged.
 - Tests: unit tests for each scenario. The live search test gains a top-page search that runs with the solver off.
-- Dependencies: no new Python dependency. The compose profile references a third-party solver image, pinned to an exact tag.
+- Dependencies: no new Python dependency.
 - Requests to tabelog.com:
   - Plain searches stay at one request, now to a page that is never challenged today.
   - Searches that need a list page stay at one request when the solver is off or works.
