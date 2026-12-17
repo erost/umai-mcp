@@ -31,6 +31,10 @@ NOT_FOUND_TITLE = "お探しのページが見つかりません"
 LOCATION_PATH = re.compile(
     r"^/(?P<prefecture>[a-z]+)/(?P<codes>(?:A\d{4}/)?(?:A\d{6}/)?(?:R\d{1,6}/)?)(?:rstLst/.*)?$"
 )
+CITY_PATH = re.compile(
+    r"^/(?P<prefecture>[a-z]+)/(?P<codes>C\d{1,6}/(?:C\d{1,6}/)?)(?:rstLst/.*)?$"
+)
+"""A city or town path (`/tokyo/C13114/C36655/`): read in breadcrumbs only, never as a child."""
 NEXT_KIND = {
     LocationKind.PREFECTURE: LocationKind.AREA,
     LocationKind.AREA: LocationKind.SUB_AREA,
@@ -59,16 +63,22 @@ class LocationPage(BaseModel):
     """Locations one level down, in page order; empty for a station."""
 
 
-def parse_location_href(href: str) -> tuple[Prefecture, tuple[str, ...]] | None:
+def parse_location_href(
+    href: str, *, cities: bool = False
+) -> tuple[Prefecture, tuple[str, ...]] | None:
     """Return the prefecture and codes a tabelog.com location link points to.
 
     Accepts absolute and relative links, with or without `rstLst/…` and a query.
-    Anything else (restaurants, facilities, other sites) gives `None`.
+    Anything else (restaurants, facilities, other sites) gives `None`, and so do
+    city and town links unless `cities` is set: they are not part of the area
+    tree that location pages list.
     """
     parts = urlsplit(href)
     if parts.netloc not in {"", "tabelog.com"}:
         return None
     match = LOCATION_PATH.match(parts.path)
+    if match is None and cities:
+        match = CITY_PATH.match(parts.path)
     if match is None:
         return None
     try:
@@ -82,8 +92,13 @@ def location_from_codes(
     prefecture: Prefecture, codes: tuple[str, ...], names: dict[str, str]
 ) -> Location:
     """Build a `Location` from top-down codes, naming each level from `names`."""
-    levels = {kind_of(code).value: Place(code=code, name=names.get(code)) for code in codes}
-    return Location(prefecture=prefecture, **levels)
+    if codes and codes[0].startswith("C"):
+        # The city tree: a city, then maybe a town; same shape, told apart by position.
+        levels = dict(zip(("city", "town"), codes, strict=False))
+    else:
+        levels = {kind_of(code).value: code for code in codes}
+    places = {level: Place(code=code, name=names.get(code)) for level, code in levels.items()}
+    return Location(prefecture=prefecture, **places)
 
 
 def kind_of(code: str) -> LocationKind:
@@ -99,7 +114,7 @@ def read_breadcrumb(tree: LexborHTMLParser, page_path: str) -> Location | None:
     Returns `None` when the page has no location breadcrumb or its path is not a
     location path.
     """
-    own = parse_location_href(page_path)
+    own = parse_location_href(page_path, cities=True)
     if own is None or tree.css_first(BREADCRUMB_CURRENT) is None:
         return None
     prefecture, codes = own
@@ -108,7 +123,7 @@ def read_breadcrumb(tree: LexborHTMLParser, page_path: str) -> Location | None:
         link = item.css_first("a")
         if link is None:
             continue
-        target = parse_location_href(link.attributes.get("href") or "")
+        target = parse_location_href(link.attributes.get("href") or "", cities=True)
         if target is not None and target[0] is prefecture:
             key = target[1][-1] if target[1] else prefecture.value
             names[key] = normalize_text(link.text())

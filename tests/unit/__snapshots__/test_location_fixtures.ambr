@@ -38,6 +38,7 @@
         'code': 'A1311',
         'name': 'エリア1・エリア1東',
       }),
+      'city': None,
       'code': 'A1311',
       'kind': 'area',
       'name': 'エリア1・エリア1東',
@@ -45,6 +46,7 @@
       'prefecture_name': '東京都',
       'station': None,
       'sub_area': None,
+      'town': None,
     }),
   })
 # ---
@@ -192,6 +194,7 @@
         'code': 'A2701',
         'name': 'エリア1・エリア1東',
       }),
+      'city': None,
       'code': 'A2701',
       'kind': 'area',
       'name': 'エリア1・エリア1東',
@@ -199,6 +202,7 @@
       'prefecture_name': '大阪府',
       'station': None,
       'sub_area': None,
+      'town': None,
     }),
   })
 # ---
@@ -363,6 +367,7 @@
     ]),
     'location': dict({
       'area': None,
+      'city': None,
       'code': 'tokyo',
       'kind': 'prefecture',
       'name': '東京都',
@@ -370,6 +375,7 @@
       'prefecture_name': '東京都',
       'station': None,
       'sub_area': None,
+      'town': None,
     }),
   })
 # ---
@@ -432,6 +438,7 @@
         'code': 'A1311',
         'name': 'エリア1・エリア1東',
       }),
+      'city': None,
       'code': 'A131101',
       'kind': 'sub_area',
       'name': '地区1・地区1北',
@@ -442,6 +449,7 @@
         'code': 'A131101',
         'name': '地区1・地区1北',
       }),
+      'town': None,
     }),
   })
 # ---
