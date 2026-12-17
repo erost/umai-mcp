@@ -1,11 +1,13 @@
 """SQLite storage for the location catalogue (`add-location-catalogue` design D2).
 
-The catalogue is a cache of what tabelog.com's location pages said: deleting the
-database loses only time. It lives in `<data_dir>/catalogue.sqlite3`, or in
+The catalogue is a cache of what tabelog.com's location pages said, and of the
+suggestions and redirects name resolution read (`exact-location-names` design
+D5): deleting the database loses only time. It lives in `<data_dir>/catalogue.sqlite3`, or in
 memory when no data directory is configured. Statements touch a few rows, far
 below the 3 s request pacing, so they run synchronously on the event loop.
 """
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
@@ -16,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from umai_mcp.config import ConfigurationError
 from umai_mcp.tabelog.models import LocationKind, Prefecture
+from umai_mcp.tabelog.text import normalize_text
 
 FILE_NAME = "catalogue.sqlite3"
 SCHEMA_VERSION = 1
@@ -37,6 +40,21 @@ CREATE TABLE IF NOT EXISTS listings (
     parent TEXT PRIMARY KEY,
     listed_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS suggestions (
+    query TEXT PRIMARY KEY,
+    entries TEXT NOT NULL,
+    fetched_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS places (
+    type TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    normalised TEXT NOT NULL,
+    path TEXT,
+    learnt_at REAL NOT NULL,
+    PRIMARY KEY (type, id)
+);
+CREATE INDEX IF NOT EXISTS places_normalised ON places (normalised);
 """
 
 DESCENDANTS = """
@@ -49,6 +67,7 @@ SELECT code FROM tree
 """
 
 COLUMNS = "code, kind, prefecture, parent, name, position, confirmed_at"
+PLACE_COLUMNS = "type, id, name, path, learnt_at"
 LEVEL_ORDER = "CASE kind WHEN 'area' THEN 1 WHEN 'sub_area' THEN 2 ELSE 3 END"
 
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
@@ -70,6 +89,23 @@ class StoredLocation(BaseModel):
     """Order on the parent's page."""
     confirmed_at: float
     """When the site last showed this location (seconds since the epoch)."""
+
+
+class SuggestedPlace(BaseModel):
+    """A place tabelog.com suggested for a name, and its path once its redirect was read."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: str
+    """tabelog.com's type, e.g. `RailroadStation`, `Town`."""
+    id: str
+    """tabelog.com's `typeId` for that type."""
+    name: str
+    """tabelog.com's spelling, as suggested, e.g. `本町(東京都 中野区)`."""
+    path: str | None = None
+    """The location path its redirect leads to; `None` until read."""
+    learnt_at: float = 0.0
+    """When the path was read, or the place first suggested while it has none."""
 
 
 class CatalogueStore:
@@ -168,6 +204,68 @@ class CatalogueStore:
             self._db.executemany("DELETE FROM listings WHERE parent = ?", _rows(codes))
         return codes
 
+    # --- name resolution cache (`exact-location-names` design D5) --------------
+
+    def suggestions(self, query: str) -> tuple[list[SuggestedPlace], float] | None:
+        """Return the places suggested for a normalised query, and when, if stored."""
+        row = self._db.execute(
+            "SELECT entries, fetched_at FROM suggestions WHERE query = ?", (query,)
+        ).fetchone()
+        if row is None:
+            return None
+        keys = [(str(entry["type"]), str(entry["id"])) for entry in json.loads(row[0])]
+        places = {(place.type, place.id): place for place in self._places_by_keys(keys)}
+        return [places[key] for key in keys if key in places], float(row[1])
+
+    def set_suggestions(self, query: str, places: Iterable[SuggestedPlace], at: float) -> None:
+        """Store the places suggested for a normalised query, and learn each place.
+
+        A place already known keeps its path and when it was learnt.
+        """
+        places = list(places)
+        entries = json.dumps([{"type": p.type, "id": p.id} for p in places], ensure_ascii=False)
+        with self._db:
+            self._db.execute(
+                "INSERT INTO suggestions (query, entries, fetched_at) VALUES (?, ?, ?)"
+                " ON CONFLICT (query) DO UPDATE SET"
+                " entries = excluded.entries, fetched_at = excluded.fetched_at",
+                (query, entries, at),
+            )
+            self._db.executemany(
+                "INSERT INTO places (type, id, name, normalised, path, learnt_at)"
+                " VALUES (?, ?, ?, ?, NULL, ?)"
+                " ON CONFLICT (type, id) DO UPDATE SET"
+                " name = excluded.name, normalised = excluded.normalised",
+                [(p.type, p.id, p.name, normalize_text(p.name), at) for p in places],
+            )
+
+    def places_named(self, normalised: str) -> list[SuggestedPlace]:
+        """Return the places whose normalised full name is `normalised`."""
+        cursor = self._db.execute(
+            f"SELECT {PLACE_COLUMNS} FROM places WHERE normalised = ? ORDER BY type, id",  # noqa: S608
+            (normalised,),
+        )
+        return [_place(row) for row in cursor]
+
+    def set_path(self, place: SuggestedPlace, path: str, at: float) -> None:
+        """Record where a place's redirect leads, learnt at `at`."""
+        with self._db:
+            self._db.execute(
+                "UPDATE places SET path = ?, learnt_at = ? WHERE type = ? AND id = ?",
+                (path, at, place.type, place.id),
+            )
+
+    def _places_by_keys(self, keys: list[tuple[str, str]]) -> list[SuggestedPlace]:
+        found: list[SuggestedPlace] = []
+        for type_, id_ in keys:
+            row = self._db.execute(
+                f"SELECT {PLACE_COLUMNS} FROM places WHERE type = ? AND id = ?",  # noqa: S608
+                (type_, id_),
+            ).fetchone()
+            if row is not None:
+                found.append(_place(row))
+        return found
+
     def _select(self, where: str, params: tuple[str, ...]) -> list[StoredLocation]:
         query = f"SELECT {COLUMNS} FROM locations {where}"  # noqa: S608 - constants only
         cursor = self._db.execute(query, params)
@@ -183,6 +281,11 @@ class CatalogueStore:
             )
             for code, kind, prefecture, parent, name, position, confirmed_at in cursor
         ]
+
+
+def _place(row: tuple[str, str, str, str | None, float]) -> SuggestedPlace:
+    type_, id_, name, path, learnt_at = row
+    return SuggestedPlace(type=type_, id=id_, name=name, path=path, learnt_at=learnt_at)
 
 
 def _rows(codes: Iterable[str]) -> list[tuple[str]]:
@@ -218,10 +321,10 @@ def _prepare(connection: sqlite3.Connection, target: Path | str) -> sqlite3.Conn
         for suffix in ("", "-wal", "-shm"):
             target.with_name(target.name + suffix).unlink(missing_ok=True)
         return _connect(target)
-    if version == 0:
-        if isinstance(target, Path):
-            connection.execute("PRAGMA journal_mode = WAL")
-        with connection:
-            connection.executescript(SCHEMA)
-            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    if version == 0 and isinstance(target, Path):
+        connection.execute("PRAGMA journal_mode = WAL")
+    with connection:
+        # Every statement is `IF NOT EXISTS`: a current file only gains missing tables.
+        connection.executescript(SCHEMA)
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return connection

@@ -1,17 +1,22 @@
 """HTTP access to tabelog.com.
 
 This is the only module that talks to the network. `TabelogClient.fetch_page`
-is the single entry point for tools: it keeps every page Japanese, paces and
+is the single entry point for pages: it keeps every page Japanese, paces and
 caches requests, detects Cloudflare challenges and, when configured, retries
 them through a solver (see the `add-tabelog-access` design, D1-D7).
+`fetch_json` and `read_redirect` follow the same rules for location
+suggestions and the search form's redirects, without the solver
+(`exact-location-names` design D1).
 """
 
 import fnmatch
+import json
 import time
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from types import TracebackType
 from typing import Self
+from urllib.parse import urljoin, urlsplit
 
 import anyio
 import httpx2
@@ -22,9 +27,11 @@ from umai_mcp import __version__
 from umai_mcp.config import Settings
 from umai_mcp.tabelog.errors import (
     ChallengeBlockedError,
+    ChallengeCause,
     InvalidPathError,
     NetworkError,
     NotFoundError,
+    ParseError,
     UpstreamError,
 )
 from umai_mcp.tabelog.models import Page
@@ -208,6 +215,49 @@ class TabelogClient:
         self._remember(page)
         return page
 
+    async def fetch_json(self, path: str) -> object:
+        """Fetch a tabelog.com JSON answer, e.g. location suggestions (design D1).
+
+        Same pacing, cache, robots.txt and challenge detection as `fetch_page`, but a
+        challenge is never retried through the solver, which returns pages, not data.
+        Raises `ParseError` when the body is not JSON.
+        """
+        validate_path(path)
+        page = self._cached(path)
+        if page is None:
+            async with self._lock:
+                page = self._cached(path)
+                if page is None:
+                    response = await self._send(path, follow_redirects=True)
+                    self._check_direct(path, response)
+                    page = Page(
+                        path=path, url=str(response.url), html=response.text, fetched_via="direct"
+                    )
+            self._remember(page)
+        try:
+            return json.loads(page.html)
+        except ValueError as error:
+            raise ParseError(path, "tabelog.com answered with something other than JSON") from error
+
+    async def read_redirect(self, path: str) -> str:
+        """Request `path`, expecting a redirect, and return its target's location path.
+
+        The target, e.g. `https://tabelog.com/tokyo/A1311/A131101/R1157/rstLst/?vs=1`,
+        is not requested: its path is returned without `rstLst/…` and the query
+        (`/tokyo/A1311/A131101/R1157/`). Not cached here. Raises `UpstreamError`
+        for an answer that is not a redirect to a tabelog.com path.
+        """
+        validate_path(path)
+        async with self._lock:
+            response = await self._send(path, follow_redirects=False)
+        if not response.is_redirect:
+            self._check_direct(path, response)  # a challenge, a 404 or another status
+            raise UpstreamError(path, response.status_code)
+        target = urlsplit(urljoin(BASE_URL + path, response.headers.get("location", "")))
+        if target.netloc != "tabelog.com" or not target.path.startswith("/"):
+            raise UpstreamError(path, response.status_code)
+        return target.path.split("rstLst/", 1)[0]
+
     # --- cache ----------------------------------------------------------------
 
     def _cached(self, path: str) -> Page | None:
@@ -241,10 +291,11 @@ class TabelogClient:
 
     # --- fetching -------------------------------------------------------------
 
-    async def _fetch(self, path: str) -> Page:
+    async def _send(self, path: str, *, follow_redirects: bool) -> httpx2.Response:
+        """Send one paced request, with the held clearance if any. Call with the lock held."""
         clearance = self._valid_clearance()
         await self._wait_turn()
-        response = await self._get(path, clearance)
+        response = await self._get(path, clearance, follow_redirects=follow_redirects)
         log.info(
             "tabelog.fetch",
             path=path,
@@ -252,12 +303,28 @@ class TabelogClient:
             fetched_via="direct",
             with_clearance=clearance is not None,
         )
+        if clearance is not None and is_challenge(response):
+            self._clearance = None
+            log.info("tabelog.clearance", action="dropped", reason="challenged")
+        return response
+
+    def _check_direct(self, path: str, response: httpx2.Response) -> None:
+        """Raise the typed error for a direct answer that is not 200; no solver retry."""
+        if response.status_code == HTTPStatus.OK:
+            return
+        if is_challenge(response):
+            cause: ChallengeCause = "solver_off" if self._solver is None else "solver_failed"
+            msg = f"{BLOCKED} (not retried: the solver returns pages, not this answer)"
+            raise ChallengeBlockedError(path, msg, cause)
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            raise NotFoundError(path, "no such page on tabelog.com")
+        raise UpstreamError(path, response.status_code)
+
+    async def _fetch(self, path: str) -> Page:
+        response = await self._send(path, follow_redirects=True)
         if response.status_code == HTTPStatus.OK:
             return Page(path=path, url=str(response.url), html=response.text, fetched_via="direct")
         if is_challenge(response):
-            if clearance is not None:
-                self._clearance = None
-                log.info("tabelog.clearance", action="dropped", reason="challenged")
             if self._solver is None:
                 raise ChallengeBlockedError(
                     path,
@@ -269,7 +336,9 @@ class TabelogClient:
             raise NotFoundError(path, "no such page on tabelog.com")
         raise UpstreamError(path, response.status_code)
 
-    async def _get(self, path: str, clearance: Clearance | None) -> httpx2.Response:
+    async def _get(
+        self, path: str, clearance: Clearance | None, *, follow_redirects: bool
+    ) -> httpx2.Response:
         headers: dict[str, str] | None = None
         if clearance is not None:
             # Per-request headers, not the shared cookie jar: dropping the clearance
@@ -278,7 +347,7 @@ class TabelogClient:
             headers = {"User-Agent": clearance.user_agent, "Cookie": cookie}
             log.debug("tabelog.clearance", action="used")
         try:
-            return await self._http.get(path, headers=headers)
+            return await self._http.get(path, headers=headers, follow_redirects=follow_redirects)
         except httpx2.TransportError as error:
             log.warning("tabelog.network_error", path=path, error=type(error).__name__)
             msg = f"could not reach tabelog.com ({type(error).__name__})"

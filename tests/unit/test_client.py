@@ -15,6 +15,7 @@ from umai_mcp.tabelog.errors import (
     InvalidPathError,
     NetworkError,
     NotFoundError,
+    ParseError,
     UpstreamError,
 )
 
@@ -592,3 +593,143 @@ async def test_close_closes_both_clients() -> None:
     await client.aclose()
 
     assert client.is_closed
+
+
+# --- fetch_json and read_redirect (exact-location-names design D1) ---------------
+
+SUGGESTIONS = json.loads((Path(__file__).parents[1] / "fixtures/json/suggestions.json").read_text())
+SUGGEST_PATH = "/web-api/v1/search-suggestions/area?area=%E3%83%86%E3%82%B9%E3%83%881%E9%A7%85"
+REDIRECT_PATH = (
+    "/rst/rstsearch/?sa=%E4%B8%8A%E9%87%8E%E9%A7%85&area_id=1157&area_datatype=RailroadStation"
+)
+
+
+def json_answer(name: str) -> httpx2.Response:
+    return httpx2.Response(200, json=SUGGESTIONS[name])
+
+
+def redirect(location: str, status: int = 302) -> httpx2.Response:
+    return httpx2.Response(status, headers={"location": location})
+
+
+@pytest.mark.anyio
+async def test_fetch_json_parses_suggestions_like_a_page() -> None:
+    site = Recorder(json_answer("station"))
+
+    async with make_client(site) as client:
+        data = await client.fetch_json(SUGGEST_PATH)
+
+    assert data == SUGGESTIONS["station"]
+    [request] = site.requests
+    assert request.url.raw_path.decode() == SUGGEST_PATH
+    assert request.headers["accept-language"] == "ja"
+    assert request.headers["user-agent"].startswith("umai-mcp/")
+
+
+@pytest.mark.anyio
+async def test_fetch_json_of_nothing_suggested_is_an_empty_list() -> None:
+    async with make_client(Recorder(json_answer("nothing"))) as client:
+        assert await client.fetch_json(SUGGEST_PATH) == {"suggestResult": []}
+
+
+@pytest.mark.anyio
+async def test_fetch_json_challenge_is_blocked_without_the_solver() -> None:
+    def solver(_request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError  # pragma: no cover - never called
+
+    async with make_client(Recorder(challenge()), solver=solver) as client:
+        with pytest.raises(ChallengeBlockedError) as caught:
+            await client.fetch_json(SUGGEST_PATH)
+
+    assert caught.value.cause == "solver_failed"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [
+        (ok("<html>not json</html>"), ParseError),
+        (challenge(), ChallengeBlockedError),
+        (httpx2.Response(404, text=""), NotFoundError),
+        (httpx2.Response(503, text=""), UpstreamError),
+        (httpx2.ConnectError("down"), NetworkError),
+    ],
+)
+async def test_fetch_json_errors(
+    answer: httpx2.Response | Exception, error: type[Exception]
+) -> None:
+    async with make_client(Recorder(answer)) as client:
+        with pytest.raises(error):
+            await client.fetch_json(SUGGEST_PATH)
+
+
+@pytest.mark.anyio
+async def test_fetch_json_is_cached_paced_and_checks_robots() -> None:
+    time = FakeTime()
+    site = Recorder(json_answer("station"))
+
+    async with make_client(site, time=time) as client:
+        await client.fetch_json(SUGGEST_PATH)
+        await client.fetch_json(SUGGEST_PATH)  # cached
+        await client.fetch_page("/tokyo/")  # paced after the JSON request
+        with pytest.raises(InvalidPathError):
+            await client.fetch_json("/x_disallow_bot.json")
+
+    assert len(site.requests) == 2
+    assert time.sleeps == [3.0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        (
+            "https://tabelog.com/tokyo/A1311/A131101/R1157/rstLst/?vs=1&sa=%E4%B8%8A%E9%87%8E",
+            "/tokyo/A1311/A131101/R1157/",
+        ),
+        ("https://tabelog.com/tokyo/C13114/C36655/rstLst/?vs=1", "/tokyo/C13114/C36655/"),
+        ("/tokyo/C13114/rstLst/", "/tokyo/C13114/"),
+        ("https://tabelog.com/tokyo/", "/tokyo/"),
+    ],
+)
+async def test_read_redirect_returns_the_location_path(location: str, expected: str) -> None:
+    site = Recorder(redirect(location), ok())
+
+    async with make_client(site) as client:
+        path = await client.read_redirect(REDIRECT_PATH)
+
+    assert path == expected
+    [request] = site.requests  # the target is not requested
+    assert request.url.raw_path.decode() == REDIRECT_PATH
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [
+        (ok(), UpstreamError),
+        (redirect("https://example.com/tokyo/"), UpstreamError),
+        (redirect("https://tabelog.com.example.com/tokyo/"), UpstreamError),
+        (challenge(), ChallengeBlockedError),
+        (httpx2.Response(404, text=""), NotFoundError),
+        (httpx2.Response(500, text=""), UpstreamError),
+    ],
+    ids=["200", "off-site", "look-alike", "challenge", "404", "500"],
+)
+async def test_read_redirect_errors(answer: httpx2.Response, error: type[Exception]) -> None:
+    async with make_client(Recorder(answer)) as client:
+        with pytest.raises(error):
+            await client.read_redirect(REDIRECT_PATH)
+
+
+@pytest.mark.anyio
+async def test_read_redirect_is_paced_and_not_cached() -> None:
+    time = FakeTime()
+    site = Recorder(redirect("https://tabelog.com/tokyo/A1311/rstLst/"))
+
+    async with make_client(site, time=time) as client:
+        await client.read_redirect(REDIRECT_PATH)
+        await client.read_redirect(REDIRECT_PATH)
+
+    assert len(site.requests) == 2
+    assert time.sleeps == [3.0]
