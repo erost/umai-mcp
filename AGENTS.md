@@ -39,9 +39,10 @@ src/umai_mcp/
   __main__.py   entry point (transport from settings)
   config.py     Settings
   log.py        logging setup
-  app.py        AppContext: what the lifespan shares with tools (client, catalogue)
+  app.py        AppContext: what the lifespan shares with tools (client, catalogue, resolver)
   server.py     builds the MCPServer, registers tools
   tools/        MCP tool adapters (thin)
+    errors.py     typed JSON error results, shared by both tools
     search.py     search_restaurants
     locations.py  find_locations
   tabelog/
@@ -49,24 +50,28 @@ src/umai_mcp/
     errors.py   typed errors (TabelogError and subclasses): fetch, query, parse
     models.py   pydantic domain models (Page, SearchQuery, Location, SearchResults, ...)
     search.py   restaurant search: query -> list path -> results, with the catalogue (run_search)
-    catalogue.py        LocationCatalogue: learns, keeps and resolves locations (fetches via the client)
+    catalogue.py        LocationCatalogue: learns, keeps and lists locations (JSON lists via the client)
+    locations_api.py    the JSON location lists: which one a level needs, and readers (no I/O)
+    resolver.py         LocationResolver: exact names through suggestions and redirects
+    paths.py            location paths and codes (links, breadcrumbs, redirects)
     catalogue_store.py  SQLite storage of the catalogue in UMAI_MCP_DATA_DIR (or in memory)
     text.py     text normalisation
     parsers/    pure functions: HTML -> models, no I/O
       restaurant_list.py   list page (`…/rstLst/…`) -> SearchResults
-      location_page.py     location page (prefecture, area, sub-area) -> LocationPage
+      breadcrumb.py        the location breadcrumb, read by restaurant_list
 tests/
   unit/         fast, offline (the default run)
   fixtures/html synthetic pages (real structure, generated values)
+  fixtures/json synthetic JSON answers (suggestions, location lists): real shapes and codes, generated names
   fixtures/raw  real captures, gitignored: never committed
   live/         marked `live`, hits tabelog.com, opt-in (`-m live`)
 scripts/        dev/CI helpers: image smoke test, capture_fixture.py + synthesize_fixture.py (fixtures)
 compose.yaml    the server over Streamable HTTP
 ```
 
-- Tools fetch pages only through `TabelogClient.fetch_page` (reached via the server lifespan context). It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere. Search paths are built only by `tabelog/search.py` from a validated `SearchQuery`.
+- Tools reach tabelog.com only through `TabelogClient` (via the server lifespan context): `fetch_page` for pages, `fetch_json` for the JSON location lists and suggestions, `read_redirect` for the search form's redirect. It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere. Search paths are built only by `tabelog/search.py` from a validated `SearchQuery`. Location list paths are built only by `tabelog/locations_api.py`.
 - Dependencies point one way: `tools → tabelog`. Nothing in `tabelog/` imports from `tools/` or `server.py`.
-- Every parser ships with an HTML fixture in `tests/fixtures/html/` and a syrupy snapshot test. Fixtures are synthetic: capture with `scripts/capture_fixture.py`, which keeps the real page in the gitignored `tests/fixtures/raw/` and writes a fixture with only what the parser reads and generated names, ids and numbers (`scripts/synthesize_fixture.py`). Never commit a real tabelog.com page, and never save fixtures from a browser. A new parser exports its selectors as `SELECTORS` and gets a synthesis step in `synthesize_fixture.py`.
+- Every parser ships with an HTML fixture in `tests/fixtures/html/` and a syrupy snapshot test. Fixtures are synthetic: capture with `scripts/capture_fixture.py`, which keeps the real page in the gitignored `tests/fixtures/raw/` and writes a fixture with only what the parser reads and generated names, ids and numbers (`scripts/synthesize_fixture.py`). Never commit a real tabelog.com page, and never save fixtures from a browser. A new parser exports its selectors as `SELECTORS` and gets a synthesis step in `synthesize_fixture.py`. Readers of JSON answers (`locations_api.py`, `resolver.py`) are not HTML parsers: they get hand-written synthetic fixtures in `tests/fixtures/json/`, with generated names, and a test that no fixture holds a real answer.
 - Never write to stdout: with the stdio transport it carries the JSON-RPC stream.
 - Only the 47 prefectures are in code. Areas, sub-areas and stations are tabelog.com's data: they are learnt at runtime into the catalogue and never committed, as data files or in fixtures (fixtures keep location codes but generate names).
 

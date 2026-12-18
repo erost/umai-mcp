@@ -22,7 +22,6 @@ def test_defaults() -> None:
     assert settings.cache_ttl == 600.0
     assert settings.data_dir is None
     assert settings.catalogue_max_age == 2_592_000.0
-    assert settings.catalogue_fetch_budget == 5
 
 
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,7 +57,6 @@ def test_old_prefix_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
         ("UMAI_MCP_SOLVER_TIMEOUT", "0"),
         ("UMAI_MCP_SOLVER_MODE", "always"),
         ("UMAI_MCP_CATALOGUE_MAX_AGE", "-1"),
-        ("UMAI_MCP_CATALOGUE_FETCH_BUDGET", "-1"),
     ],
 )
 def test_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -94,10 +92,14 @@ def test_solver_url_requires_mode() -> None:
 def test_catalogue_settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("UMAI_MCP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("UMAI_MCP_CATALOGUE_MAX_AGE", "0")
-    monkeypatch.setenv("UMAI_MCP_CATALOGUE_FETCH_BUDGET", "0")
 
     settings = Settings()
 
     assert settings.data_dir == tmp_path
     assert settings.catalogue_max_age == 0
-    assert settings.catalogue_fetch_budget == 0
+
+
+def test_the_fetch_budget_is_no_longer_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UMAI_MCP_CATALOGUE_FETCH_BUDGET", "-1")  # was invalid; now ignored
+
+    assert "catalogue_fetch_budget" not in Settings().model_dump()

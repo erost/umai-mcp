@@ -76,34 +76,10 @@ class Settings(BaseSettings):
     """
 
     catalogue_max_age: float = Field(default=2_592_000.0, ge=0)
-    """Seconds a location page's list of places stays current (30 days).
+    """Seconds a location list, or a name's suggestions, stays current (30 days).
 
-    After that, the page is fetched again when a lookup needs it. `0` makes every
+    After that, it is fetched again when a lookup needs it. `0` makes every
     list stale, so the catalogue never rejects a search locally.
-    """
-
-    catalogue_fetch_budget: int = Field(default=5, ge=0)
-    """Most location pages one name lookup may read that the catalogue hasn't listed recently.
-
-    A name lookup (`find_locations` with a name, or `search_restaurants` with a
-    location name) that doesn't find an exact match among known locations walks
-    down the prefecture's tree: prefecture page, then area pages, then sub-area
-    pages, starting with branches whose names share a part with the query
-    (渋谷・恵比寿・代官山 for 恵比寿駅). Each page whose list of places is missing
-    or older than `catalogue_max_age` counts against this budget; pages listed
-    recently are read from the catalogue and cost nothing.
-
-    - Cost: requests are paced by `request_interval`, so a lookup can add up to
-      budget × interval seconds (5 × 3 s = 15 s by default). A station usually
-      takes 3 pages from an empty catalogue: prefecture, area, sub-area.
-    - Exhausted: the lookup stops and returns the closest matches found so far,
-      marked incomplete; a search by name with no match at all fails as "not
-      found" and suggests browsing with `find_locations`.
-    - `0`: names resolve only against what the catalogue already knows, with no
-      request to tabelog.com.
-
-    Not counted: browsing with `find_locations` by parent (at most one page per
-    call), searches by codes, and the restaurant list page a search fetches.
     """
 
     @model_validator(mode="after")

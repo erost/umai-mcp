@@ -1,8 +1,9 @@
-"""Opt-in live name resolution and search against tabelog.com (`mise run test -m live`).
+"""Opt-in live browsing and search against tabelog.com (`mise run test -m live`).
 
-Location pages load without a challenge, so the resolution test needs no solver.
-The search test fetches a list page, which is challenged: it runs only with
-`UMAI_MCP_SOLVER_MODE=solve` and `UMAI_MCP_SOLVER_URL` set. Never part of CI.
+The JSON location lists answer without a challenge, so the browsing tests need
+no solver. The search test fetches a list page, which is challenged: it runs
+only with `UMAI_MCP_SOLVER_MODE=solve` and `UMAI_MCP_SOLVER_URL` set. Never part
+of CI.
 """
 
 import os
@@ -30,23 +31,41 @@ ENV = {
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
 
 
-async def test_ueno_station_resolves_from_an_empty_catalogue() -> None:
+async def test_tokyo_browsed_from_the_location_lists() -> None:
     settings = Settings.model_validate(ENV)
     store = CatalogueStore.open(None)
     started = time.monotonic()
     async with TabelogClient(settings) as client:
         catalogue = LocationCatalogue.from_settings(client, store, settings)
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "上野駅")
-    log.info("live.resolved", fetched=resolution.fetched, seconds=time.monotonic() - started)
+        areas = await catalogue.children(Prefecture.TOKYO)
+        sub_areas = await catalogue.children(Prefecture.TOKYO, "A1311")
+        stations = await catalogue.children(Prefecture.TOKYO, "A131101")
+    log.info("live.browsed", seconds=time.monotonic() - started)
     store.close()
 
-    best = resolution.matches[0]
-    assert (best.kind, best.code, best.name) == (LocationKind.STATION, "R1157", "上野駅")
-    assert best.sub_area is not None
-    assert best.sub_area.code == "A131101"
-    assert best.area is not None
-    assert best.area.code == "A1311"
-    assert resolution.fetched <= settings.catalogue_fetch_budget
+    assert ("A1311", "上野・浅草・日暮里") in [(a.code, a.name) for a in areas]
+    assert {a.kind for a in areas} == {LocationKind.AREA}
+    assert "A131101" in [s.code for s in sub_areas]
+    [ueno] = [s for s in stations if s.code == "R1157"]
+    assert (ueno.kind, ueno.name) == (LocationKind.STATION, "上野駅")
+    assert ueno.sub_area is not None
+    assert ueno.sub_area.code == "A131101"
+    assert ueno.area is not None
+    assert ueno.area.code == "A1311"
+
+
+async def test_a_sub_area_filed_under_a_city_area() -> None:
+    """Osaka's city area A2701 (大阪市) lists sub-areas whose codes start with A2702-A2704."""
+    store = CatalogueStore.open(None)
+    async with TabelogClient(Settings()) as client:
+        catalogue = LocationCatalogue.from_settings(client, store, Settings())
+        sub_areas = await catalogue.children(Prefecture.OSAKA, "A2701")
+        stored = store.get("A270202")
+    store.close()
+
+    assert "A270202" in [s.code for s in sub_areas]
+    assert stored is not None
+    assert stored.parent == "A2701"
 
 
 @pytest.mark.skipif(ENV.get("solver_mode", "off") == "off", reason="list pages need a solver")

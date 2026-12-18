@@ -74,7 +74,7 @@ async def test_ebisu_station_without_a_solver(genre: Genre | None, status: Searc
     transport = Recording()
     store = CatalogueStore.open(None)
     async with TabelogClient(Settings(), transport=transport) as client:
-        catalogue = LocationCatalogue(client, store, max_age=1, fetch_budget=0)
+        catalogue = LocationCatalogue(client, store, max_age=1)
         resolver = LocationResolver(client, store, max_age=1)
         outcome = await run_search(
             client, catalogue, resolver, parse_location(EBISU_STATION), genre=genre
@@ -116,7 +116,7 @@ async def test_ward_by_name_without_a_solver() -> None:
     transport = Recording()
     store = CatalogueStore.open(None)
     async with TabelogClient(Settings(), transport=transport) as client:
-        catalogue = LocationCatalogue(client, store, max_age=1, fetch_budget=0)
+        catalogue = LocationCatalogue(client, store, max_age=1)
         resolver = LocationResolver(client, store, max_age=86_400)
         outcome = await run_search(
             client, catalogue, resolver, parse_location({"prefecture": "tokyo", "name": "中野区"})
