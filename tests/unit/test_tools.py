@@ -17,7 +17,7 @@ from umai_mcp.server import create_server
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import TabelogError
 from umai_mcp.tabelog.resolver import REDIRECT_PATH, SUGGEST_PATH
-from umai_mcp.tools.search import error_text as search_error_text
+from umai_mcp.tools.errors import error_text as search_error_text
 
 SITE = "https://tabelog.com"
 TOKYO = ("/tokyo/", "東京都")
@@ -33,20 +33,6 @@ def crumbs(trail: list[tuple[str, str]], current: str) -> str:
     return (
         '<ol class="c-breadcrumbs c-breadcrumbs--mappin">'
         f'{links}<li class="c-breadcrumbs__item is-current"><span>{current}</span></li></ol>'
-    )
-
-
-def location_page(
-    trail: list[tuple[str, str]], current: str, children: list[tuple[str, str]]
-) -> str:
-    links = "".join(
-        f'<li class="list-balloon__list-item"><a href="{SITE}{href}">{name}</a></li>'
-        for href, name in children
-    )
-    return (
-        "<html><head><title>グルメ</title></head><body>"
-        f'<div id="js-leftnavi-area-balloon">{crumbs(trail, current)}<ul>{links}</ul></div>'
-        "</body></html>"
     )
 
 
@@ -79,7 +65,12 @@ def redirect_from(name: str, type_: str, type_id: str) -> str:
     return f"{REDIRECT_PATH}?{urlencode({'sa': name, 'area_id': type_id, 'area_datatype': type_})}"
 
 
+def json_answer(data: object) -> httpx2.Response:
+    return httpx2.Response(200, json=data)
+
+
 UENO_SUGGESTED = ("上野駅", "RailroadStation", "1157")
+KAMIYACHO = ("神谷町駅", "RailroadStation", "2744")
 TOWNS = [(f"本町(東京都 区{n})", "Town", f"9000{n}") for n in range(1, 5)]
 NAMES: dict[str, Answer] = {
     suggest("上野駅"): suggestions(UENO_SUGGESTED),
@@ -88,20 +79,21 @@ NAMES: dict[str, Answer] = {
     ),
     suggest("本町"): suggestions(*TOWNS),
     suggest("ほげほげ"): suggestions(),
+    suggest("神谷町駅"): suggestions(KAMIYACHO),
+    redirect_from(*KAMIYACHO): httpx2.Response(
+        302, headers={"location": f"{SITE}/tokyo/A1307/A130704/R2744/rstLst/?vs=1"}
+    ),
+    "/web-api/v1/area1-list?prefectureId=13": json_answer(
+        {"area1List": [{"name": "上野・浅草・日暮里", "code": "A1311"}]}
+    ),
+    "/web-api/v1/area2-list?area1Code=A1311": json_answer(
+        {"area2List": [{"name": "上野・御徒町・湯島", "code": "A131101"}]}
+    ),
+    "/web-api/v1/station-list?area2Code=A131101": json_answer(
+        {"stationList": [{"name": "上野駅", "code": 1157}, {"name": "御徒町駅", "code": 1937}]}
+    ),
 }
 PAGES = {
-    "/tokyo/": location_page([], "東京都", [("/tokyo/A1311/", "上野・浅草・日暮里")]),
-    "/tokyo/A1311/": location_page(
-        [TOKYO], "上野・浅草・日暮里", [("/tokyo/A1311/A131101/", "上野・御徒町・湯島")]
-    ),
-    "/tokyo/A1311/A131101/": location_page(
-        [TOKYO, UENO_AREA],
-        "上野・御徒町・湯島",
-        [
-            ("/tokyo/A1311/A131101/R1157/rstLst/", "上野駅"),
-            ("/tokyo/A1311/A131101/R1937/rstLst/", "御徒町駅"),
-        ],
-    ),
     UENO_STATION: restaurant_page(1_676),
     "/tokyo/A1311/A131101/R1157/rstLst/yakitori/": restaurant_page(42),
 }
@@ -333,43 +325,123 @@ def test_an_unlisted_error_is_reported_as_unavailable() -> None:
 
 
 @pytest.mark.anyio
-async def test_find_locations_browses_areas_and_stations() -> None:
-    areas = await call("find_locations", {"prefecture": "tokyo"})
-    stations = await call("find_locations", {"prefecture": "tokyo", "name": "上野駅"})
+async def test_find_locations_browses_the_areas_of_a_prefecture() -> None:
+    requests: list[str] = []
+    result = await call("find_locations", {"prefecture": "tokyo"}, requests)
 
-    assert [a["code"] for a in areas.structured_content["locations"]] == ["A1311"]
-    assert areas.structured_content["locations"][0]["kind"] == "area"
-    found = stations.structured_content["locations"][0]
-    assert (found["code"], found["name"]) == ("R1157", "上野駅")
-    assert found["sub_area"]["code"] == "A131101"
-    assert stations.structured_content["incomplete"] is False
+    [area] = result.structured_content["locations"]
+    assert (area["kind"], area["code"], area["name"]) == ("area", "A1311", "上野・浅草・日暮里")
+    assert requests == ["/web-api/v1/area1-list?prefectureId=13"]
 
 
 @pytest.mark.anyio
-async def test_find_locations_lists_the_stations_of_a_sub_area() -> None:
-    server = create_server(Settings(), factory([]))
-    async with Client(server) as client:
-        await client.call_tool("find_locations", {"prefecture": "tokyo", "parent": "A1311"})
-        result = await client.call_tool(
-            "find_locations", {"prefecture": "tokyo", "parent": "A131101"}
-        )
+async def test_find_locations_browses_the_stations_of_a_sub_area() -> None:
+    result = await call("find_locations", {"prefecture": "tokyo", "parent": "A131101"})
 
-    assert [s["name"] for s in result.structured_content["locations"]] == ["上野駅", "御徒町駅"]
+    stations = result.structured_content["locations"]
+    assert [(s["code"], s["name"]) for s in stations] == [
+        ("R1157", "上野駅"),
+        ("R1937", "御徒町駅"),
+    ]
+    assert stations[0]["sub_area"] == {"code": "A131101", "name": "上野・御徒町・湯島"}
+    assert stations[0]["area"] == {"code": "A1311", "name": "上野・浅草・日暮里"}
+
+
+@pytest.mark.anyio
+async def test_find_locations_name_lookup() -> None:
+    requests: list[str] = []
+    result = await call("find_locations", {"prefecture": "tokyo", "name": "神谷町駅"}, requests)
+
+    [station] = result.structured_content["locations"]
+    assert (station["kind"], station["code"], station["name"]) == ("station", "R2744", "神谷町駅")
+    assert station["sub_area"]["code"] == "A130704"
+    assert station["area"]["code"] == "A1307"
+    assert requests == [suggest("神谷町駅"), redirect_from(*KAMIYACHO)]
+
+
+@pytest.mark.anyio
+async def test_find_locations_ambiguous_name() -> None:
+    result = await call("find_locations", {"prefecture": "tokyo", "name": "本町"})
+
+    assert json.loads(error_text(result)) == {
+        "error": "location_ambiguous",
+        "alternatives": [{"name": name, "kind": "town"} for name, _, _ in TOWNS],
+    }
+    assert result.structured_content is None
+
+
+@pytest.mark.anyio
+async def test_find_locations_name_not_found() -> None:
+    with capture_logs() as logs:
+        result = await call("find_locations", {"prefecture": "tokyo", "name": "ほげほげ"})
+
+    assert error_text(result) == '{"error": "location_not_found", "alternatives": []}'
+    assert [e["code"] for e in logs if e["event"] == "locations.failed"] == ["location_not_found"]
+
+
+@pytest.mark.anyio
+async def test_both_tools_agree_on_a_name() -> None:
+    found = await call("find_locations", {"prefecture": "tokyo", "name": "本町"})
+    searched = await call("search_restaurants", {"prefecture": "tokyo", "location": "本町"})
+
+    assert error_text(found) == error_text(searched)
+
+
+@pytest.mark.anyio
+async def test_find_locations_kind_narrows_a_name() -> None:
+    result = await call(
+        "find_locations", {"prefecture": "tokyo", "name": "本町(東京都 区2)", "kind": "station"}
+    )
+
+    assert json.loads(error_text(result))["error"] == "location_not_found"
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("arguments", "message"),
+    ("arguments", "fields"),
     [
-        ({"prefecture": "tokio"}, "tokio"),
-        ({"prefecture": "tokyo", "name": "上野", "parent": "A1311"}, "not both"),
-        ({"prefecture": "tokyo", "parent": "A131199"}, "list its parent first"),
+        ({"prefecture": "tokio"}, ["prefecture"]),
+        ({"prefecture": "tokyo", "kind": "ward", "name": "中野区"}, ["kind"]),
+        ({"prefecture": "tokyo", "parent": "C13114"}, ["parent"]),
+        ({"prefecture": "tokyo", "name": " 　"}, ["name"]),
+        ({"prefecture": "tokyo", "name": "上野", "parent": "A1311"}, ["name", "parent"]),
+        ({"prefecture": "tokyo", "kind": "station"}, ["kind"]),
     ],
 )
-async def test_find_locations_errors(arguments: dict[str, str], message: str) -> None:
+async def test_find_locations_invalid_queries(arguments: dict[str, str], fields: list[str]) -> None:
     requests: list[str] = []
     result = await call("find_locations", arguments, requests)
 
-    assert result.is_error
-    assert message in error_text(result)
+    assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": fields}
     assert requests == []
+
+
+@pytest.mark.anyio
+async def test_find_locations_unknown_parent() -> None:
+    result = await call("find_locations", {"prefecture": "tokyo", "parent": "A131199"})
+
+    assert error_text(result) == '{"error": "location_not_found", "alternatives": []}'
+
+
+@pytest.mark.anyio
+async def test_find_locations_schema() -> None:
+    async with Client(create_server(Settings())) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    found = tools["find_locations"]
+    arguments = found.input_schema["properties"]
+    assert arguments["kind"]["anyOf"][0]["enum"] == [
+        "prefecture",
+        "area",
+        "sub_area",
+        "city",
+        "town",
+        "station",
+    ]
+    assert "tokyo" in arguments["prefecture"]["enum"]
+    assert found.output_schema is not None
+    assert set(found.output_schema["properties"]) == {"locations"}
+    description = found.description or ""
+    for words in ("location_ambiguous", "location_not_found", "ask the user", "`name`", "`kind`"):
+        assert words in description
+    assert "fetches a few" not in description

@@ -17,13 +17,15 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
   `prefecture=tokyo`, `location=恵比寿駅`, `genre=yakitori`, and the server searches
   `/tokyo/A1303/A130302/R1528/rstLst/yakitori/` (or, without a solver, 恵比寿駅's own page: see
   [Cloudflare challenges](#cloudflare-challenges)).
-- **`find_locations`**: looks a place up by its Japanese name, or lists the areas of a
-  prefecture, the sub-areas of an area or the stations of a sub-area.
+- **`find_locations`**: looks one place up by its Japanese name, or lists the areas of a
+  prefecture, the sub-areas of an area or the stations of a sub-area (see
+  [Finding locations](#finding-locations)).
 
 ### Place names
 
-A `location` name must match exactly one place in the prefecture, as tabelog.com's own search box
-suggests it: a station (恵比寿駅), a sub-area, a city or ward (中野区) or a town. There is no
+A place name (`location` for `search_restaurants`, `name` for `find_locations`; both tools
+resolve names the same way) must match exactly one place in the prefecture, as tabelog.com's own
+search box suggests it: a station (恵比寿駅), a sub-area, a city or ward (中野区) or a town. There is no
 guessing: no partial match, no "closest" place, no broader place.
 
 - A name that several places share fails with `location_ambiguous` and lists them as
@@ -39,22 +41,43 @@ guessing: no partial match, no "closest" place, no broader place.
   the answers are kept with the location catalogue and reused for 30 days
   (`UMAI_MCP_CATALOGUE_MAX_AGE`).
 
+### Finding locations
+
+`find_locations` takes a `prefecture` and one of:
+
+- nothing: the prefecture's areas, e.g. `A1311` 上野・浅草・日暮里 for `tokyo`;
+- `parent`, an area or sub-area code: its sub-areas (`A1311` → `A131101` 上野・御徒町・湯島…) or
+  its stations (`A131101` → `R1157` 上野駅…); a station has none;
+- `name`, with an optional `kind`: the one place that name means, with the codes above it, or
+  the same `location_ambiguous` / `location_not_found` error as `search_restaurants`
+  ([Place names](#place-names)). `神谷町駅` gives the station `R2744`, in sub-area `A130704` and
+  area `A1307`.
+
+```json
+{"locations": [{"kind": "station", "code": "R1157", "name": "上野駅",
+  "area": {"code": "A1311", "name": "上野・浅草・日暮里"},
+  "sub_area": {"code": "A131101", "name": "上野・御徒町・湯島"}, "...": "..."}]}
+```
+
+Errors are the same JSON objects as a search's ([Errors](#errors)); `invalid_query` names
+`prefecture`, `name`, `parent` or `kind`. Cities and towns are found by name only: tabelog.com
+has no list to browse them.
+
 ### The location catalogue
 
 tabelog.com places restaurants in a tree: prefecture → area (`A1303`, 渋谷・恵比寿・代官山) →
 sub-area (`A130302`, 恵比寿) → station (`R1528`, 恵比寿駅). Only the 47 prefectures ship with the
-server. Everything below them is learnt at runtime from the location pages a lookup fetches and
-from the result pages searches fetch anyway, and kept in a small SQLite catalogue
-(`catalogue.sqlite3` in `UMAI_MCP_DATA_DIR`). That data is tabelog.com's: it stays on your
-machine and is never committed to this repository or shipped in the image.
+server. Everything below them is learnt at runtime, from tabelog.com's location lists when you
+browse a level, from the places names resolve to, and from the result pages searches fetch
+anyway, and kept in a small SQLite catalogue (`catalogue.sqlite3` in `UMAI_MCP_DATA_DIR`). That
+data is tabelog.com's: it stays on your machine and is never committed to this repository or
+shipped in the image.
 
-- The first `find_locations` lookup of a place costs a few location page requests (恵比寿駅
-  from an empty catalogue: 3 requests, about 7 s). Later lookups in the same area cost none.
-  Searches by name don't use these lookups (see [Place names](#place-names)).
-- A place's list of areas, sub-areas or stations is re-checked after 30 days
-  (`UMAI_MCP_CATALOGUE_MAX_AGE`), the next time a lookup needs it.
-- A place tabelog.com answers "not found" for is removed. An area and sub-area that the
-  catalogue knows don't belong together fail without a request.
+- Browsing a level costs one request the first time (about 3 s), none after. A sub-area not
+  seen yet may cost two more: its area's list, and the prefecture's.
+- A level's list is re-checked after 30 days (`UMAI_MCP_CATALOGUE_MAX_AGE`), the next time
+  someone browses it; places no longer listed are removed with what is under them.
+- An area and sub-area that the catalogue knows don't belong together fail without a request.
 
 ## Scope and fair use
 
@@ -173,9 +196,9 @@ and `station`.
 
 #### Errors
 
-A search that fails returns an error whose text is a JSON object: an `error` code, plus the
+A search or a location lookup that fails returns an error whose text is a JSON object: an `error` code, plus the
 fields that code defines. There is no prose, and no URLs, status codes or internals (those go
-to the server log as `search.failed`):
+to the server log as `search.failed` or `locations.failed`):
 
 | Code | Fields | When |
 |---|---|---|
@@ -211,8 +234,7 @@ For example:
 | `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
 | `UMAI_MCP_DATA_DIR` | unset (`/data` in the image) | Directory for the location catalogue, kept across restarts; unset keeps it in memory |
-| `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location page's list of places stays current before it is fetched again |
-| `UMAI_MCP_CATALOGUE_FETCH_BUDGET` | `5` | Most location pages a name lookup may fetch when the name isn't known yet (about 3 s each); when it runs out, the closest matches are returned, marked incomplete. `0` resolves names only from the catalogue |
+| `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location list, or a name's suggestions, stays current before it is fetched again |
 
 When exposing the HTTP transport under another hostname, add it to `UMAI_MCP_ALLOWED_HOSTS`.
 

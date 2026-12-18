@@ -2,8 +2,8 @@ import pytest
 from selectolax.lexbor import LexborHTMLParser
 from synthesize_fixture import Options, synthesize
 
-from umai_mcp.tabelog.models import Page, Place, SearchResults
-from umai_mcp.tabelog.parsers.location_page import parse_location_page
+from umai_mcp.tabelog.models import Location, Page, Place, SearchResults
+from umai_mcp.tabelog.parsers.breadcrumb import read_breadcrumb
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 
 
@@ -181,29 +181,53 @@ LOCATION_RAW = (
 LOCATION_REAL_VALUES = ("上野", "御徒町", "JR", "台東区", "P002691", "C13106", "13000123", "data-x")
 
 
+def location(fixture: str, path: str = "/tokyo/A1311/A131101/") -> Location | None:
+    return read_breadcrumb(LexborHTMLParser(fixture), path)
+
+
 def test_location_names_are_generated_and_codes_kept() -> None:
     fixture = synthesize(LOCATION_RAW, Options())
-    result = parse_location_page(
-        Page(path="/tokyo/A1311/A131101/", url="", html=fixture, fetched_via="direct")
-    )
+    result = location(fixture)
 
     assert [value for value in LOCATION_REAL_VALUES if value in fixture] == []
     assert "<title>テストページ | 食べログ</title>" in fixture
-    assert 'id="js-leftnavi-area-balloon"' in fixture
-    assert result.location.area == Place(code="A1311", name="エリア1・エリア1東")
-    assert result.location.name == "地区1・地区1北"
-    assert result.location.prefecture_name == "東京都"
-    assert [(child.code, child.name) for child in result.children] == [
-        ("R1157", "テスト1駅"),
-        ("R1937", "テスト2駅"),
-    ]
-    assert "施設1" in fixture
-    assert "施設2" in fixture
+    assert result is not None
+    assert result.area == Place(code="A1311", name="エリア1・エリア1東")
+    assert result.name == "地区1・地区1北"
+    assert result.prefecture_name == "東京都"
     assert "全国" in fixture
 
 
+def test_the_area_picker_is_dropped() -> None:
+    fixture = synthesize(LOCATION_RAW, Options())
+
+    assert "js-leftnavi-area-balloon" not in fixture
+    assert "R1157" not in fixture
+    assert "list-balloon" not in fixture
+
+
+def test_city_and_town_breadcrumbs_keep_their_codes() -> None:
+    raw = (
+        "<html lang='ja'><head><title>本町のグルメ | 食べログ</title>"
+        '<link rel="canonical" href="https://tabelog.com/tokyo/C13114/C36655/"></head><body>'
+        '<ol class="c-breadcrumbs c-breadcrumbs--mappin">'
+        '<li class="c-breadcrumbs__item"><a href="https://tabelog.com/tokyo/">東京都</a></li>'
+        '<li class="c-breadcrumbs__item"><a href="https://tabelog.com/tokyo/C13114/rstLst/">中野区</a></li>'
+        '<li class="c-breadcrumbs__item is-current"><span>本町</span></li></ol></body></html>'
+    )
+
+    fixture = synthesize(raw, Options())
+    result = location(fixture, "/tokyo/C13114/C36655/")
+
+    assert "中野区" not in fixture
+    assert "本町" not in fixture
+    assert result is not None
+    assert result.city == Place(code="C13114", name="市町2")
+    assert result.town == Place(code="C36655", name="市町1")  # the current item is named first
+
+
 def test_top_page_keeps_restaurants_and_location() -> None:
-    """A location's top page lists restaurants and carries the location markup."""
+    """A location's top page lists restaurants and carries the location breadcrumb."""
     raw = LOCATION_RAW.replace(
         '<div id="rst-13000123">広告</div>',
         '<div class="list-controll"><div class="c-page-count">1~2 件を表示 / 全 2 件</div></div>'
@@ -212,15 +236,14 @@ def test_top_page_keeps_restaurants_and_location() -> None:
     )
 
     fixture = synthesize(raw, Options())
-    page = Page(path="/tokyo/A1311/A131101/", url="", html=fixture, fetched_via="direct")
-    results = parse_restaurant_list(page)
-    location = parse_location_page(page)
+    results = parse_restaurant_list(
+        Page(path="/tokyo/A1311/A131101/", url="", html=fixture, fetched_via="direct")
+    )
 
     assert [value for value in (*LOCATION_REAL_VALUES, "焼鳥") if value in fixture] == []
     assert [r.name for r in results.restaurants] == ["Restaurant 1", "Restaurant 2"]
     assert results.location is not None
     assert results.location.name == "地区1・地区1北"
-    assert [child.code for child in location.children] == ["R1157", "R1937"]
 
 
 def test_own_location_falls_back_to_view_tabs() -> None:

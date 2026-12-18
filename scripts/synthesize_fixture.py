@@ -16,12 +16,12 @@ only what the page's parser reads:
   output is reproducible;
 - categorical values (genres, budgets, closed days, ranks, award badges) are
   kept, so the parser's handling of them stays tested;
-- location names in the breadcrumb and the area picker become generated names
-  (`エリア1・エリア1東`, `地区1・地区1北`, `テスト1駅`), the same name for the same
-  code everywhere on the page. Location codes (`A1311`, `R1157`) are kept: they
-  are the site's structure, like genre slugs, and tests fetch fixtures by the
-  paths built from them. Prefecture names (`東京都`) are public and kept. Links
-  that are not locations (municipalities, facilities, landmarks) become `施設N`;
+- location names in the breadcrumb become generated names (`エリア1・エリア1東`,
+  `地区1・地区1北`, `テスト1駅`, `市町1`), the same name for the same code
+  everywhere on the page. Location codes (`A1311`, `R1157`, `C13114`) are kept:
+  they are the site's structure, like genre slugs, and tests fetch fixtures by
+  the paths built from them. Prefecture names (`東京都`) are public and kept.
+  Links that are not locations (facilities, landmarks) become `施設N`;
 - the `<title>` becomes a generic one, except on "page not found" pages.
 
 `--items` keeps only the first N restaurants (promoted entries stay),
@@ -41,8 +41,8 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from umai_mcp.tabelog.models import LocationKind, Prefecture
-from umai_mcp.tabelog.parsers import location_page, restaurant_list
-from umai_mcp.tabelog.parsers.location_page import kind_of, parse_location_href
+from umai_mcp.tabelog.parsers import breadcrumb, restaurant_list
+from umai_mcp.tabelog.paths import kind_of, parse_location_href
 from umai_mcp.tabelog.text import normalize_text
 
 ROOT = Path(__file__).parents[1]
@@ -50,8 +50,6 @@ RAW = ROOT / "tests" / "fixtures" / "raw"
 FIXTURES = ROOT / "tests" / "fixtures" / "html"
 
 KEPT_ATTRIBUTES = ("lang", "class", "data-rst-id")
-KEPT_IDS = frozenset({"js-leftnavi-area-balloon"})
-"""`id` values a parser selects on; other ids may carry restaurant ids and are dropped."""
 OWN_LOCATION_LINKS = (
     ('link[rel="canonical"]', "href"),
     ("ol.c-breadcrumbs--knifeset a", "href"),
@@ -63,7 +61,9 @@ LOCATION_NAMES = {
     LocationKind.AREA: "エリア{n}・エリア{n}東",
     LocationKind.SUB_AREA: "地区{n}・地区{n}北",
     LocationKind.STATION: "テスト{n}駅",
+    LocationKind.CITY: "市町{n}",
 }
+"""Generated names; towns share the cities' (their codes have the same shape)."""
 VOID_TAGS = frozenset({"area", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"})
 MISSING = frozenset({"", "-"})
 LISTED = ".js-rstlist-info .list-rst"
@@ -104,7 +104,7 @@ def synthesize(raw: str, options: Options) -> str:
     edits = Edits()
     for title in tree.css("title"):
         edits.keep.append(title)
-        if not normalize_text(title.text()).startswith(location_page.NOT_FOUND_TITLE):
+        if not normalize_text(title.text()).startswith(restaurant_list.NOT_FOUND_TITLE):
             edits.text[title.mem_id] = GENERIC_TITLE
     _restaurant_list(tree, options, edits)
     _locations(tree, edits)
@@ -112,35 +112,33 @@ def synthesize(raw: str, options: Options) -> str:
 
 
 def _locations(tree: LexborHTMLParser, edits: Edits) -> None:
-    """Keep the breadcrumb and the area picker, with generated location names."""
+    """Keep the breadcrumb, with generated location names."""
     names: dict[str, str] = {}
     counters = dict.fromkeys(LOCATION_NAMES, 0)
     others = 0
 
     def name_for(code: str) -> str:
         if code not in names:
-            kind = kind_of(code)
+            kind = LocationKind.CITY if code.startswith("C") else kind_of(code)
             counters[kind] += 1
             names[code] = LOCATION_NAMES[kind].format(n=counters[kind])
         return names[code]
 
     own = _own_location(tree)
-    for current in tree.css(location_page.BREADCRUMB_CURRENT):
+    for current in tree.css(breadcrumb.BREADCRUMB_CURRENT):
         edits.keep.append(current)
         if own is not None and own[1]:
             edits.text[current.mem_id] = name_for(own[1][-1])
         elif own is None:
             edits.text[current.mem_id] = "現在地"
         # A prefecture page keeps its (public) prefecture name.
-    for link in [
-        *(item.css_first("a") for item in tree.css(location_page.BREADCRUMB)),
-        *tree.css(location_page.PICKER_LINKS),
-    ]:
+    for item in tree.css(breadcrumb.BREADCRUMB):
+        link = item.css_first("a")
         if link is None:
             continue
         edits.keep.append(link)
         href = link.attributes.get("href") or ""
-        target = parse_location_href(href)
+        target = parse_location_href(href, cities=True)
         if target is None and not urlsplit(href).path.startswith("/rstLst/"):  # 全国 stays
             others += 1
             edits.attributes[link.mem_id] = {
@@ -210,17 +208,14 @@ def _own_location(tree: LexborHTMLParser) -> tuple[Prefecture, tuple[str, ...]] 
     for selector, attribute in OWN_LOCATION_LINKS:
         node = tree.css_first(selector)
         if node is not None and (
-            target := parse_location_href(node.attributes.get(attribute) or "")
+            target := parse_location_href(node.attributes.get(attribute) or "", cities=True)
         ):
             return target
     return None
 
 
 def _kept_attributes(node: LexborNode) -> dict[str, str]:
-    kept = {name: value or "" for name, value in node.attributes.items() if name in KEPT_ATTRIBUTES}
-    if node.attributes.get("id") in KEPT_IDS:
-        kept["id"] = node.attributes["id"] or ""
-    return kept
+    return {name: value or "" for name, value in node.attributes.items() if name in KEPT_ATTRIBUTES}
 
 
 def _ancestors(node: LexborNode) -> Iterator[LexborNode]:

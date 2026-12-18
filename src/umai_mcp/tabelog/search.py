@@ -8,7 +8,6 @@ solver can get past the challenge (`search-without-solver` design D1, D2).
 confirmations (`add-location-catalogue` design D9).
 """
 
-import re
 from collections.abc import Mapping
 from typing import Self
 from urllib.parse import urlencode
@@ -19,19 +18,16 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import (
-    AmbiguousLocationError,
     ChallengeBlockedError,
     ChallengeCause,
     InvalidQueryError,
     NotFoundError,
-    ParseError,
 )
 from umai_mcp.tabelog.models import (
     CriteriaComparison,
     Genre,
     Location,
     LocationInput,
-    Prefecture,
     RestaurantSummary,
     SearchCriteria,
     SearchQuery,
@@ -40,7 +36,7 @@ from umai_mcp.tabelog.models import (
     Sort,
 )
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
-from umai_mcp.tabelog.resolver import Ambiguous, LocationResolver, NotFound, Resolved
+from umai_mcp.tabelog.resolver import LocationResolver
 
 SORT_PARAMS: Mapping[Sort, tuple[tuple[str, str], ...]] = {
     Sort.STANDARD: (),
@@ -152,31 +148,6 @@ def top_page_path(query: SearchQuery) -> str:
     return "/" + "/".join((query.prefecture.value, *query.path_codes())) + "/"
 
 
-def parse_location_path(prefecture: Prefecture, path: str) -> LocationInput:
-    """Read a location path, as a redirect gives it, back into codes (design D6).
-
-    Accepts `/<prefecture>/` followed by area-tree codes (`A####/A######/R…/`) or
-    city-tree codes (`C…/C…/`), nothing else. Raises `ParseError` for any other
-    path, and for a path in another prefecture.
-    """
-    match = LOCATION_PATH.fullmatch(path)
-    if match is None or match["prefecture"] != prefecture.value:
-        raise ParseError(path, f"not a location path in {prefecture}")
-    codes = {level: code for level, code in match.groupdict().items() if level != "prefecture"}
-    try:
-        return LocationInput.model_validate({"prefecture": prefecture, **codes})
-    except ValidationError as error:
-        raise ParseError(path, f"not a location path ({_reason(error)})") from error
-
-
-LOCATION_PATH = re.compile(
-    r"/(?P<prefecture>[a-z]+)/"
-    r"(?:(?P<area>A\d{4})/(?:(?P<sub_area>A\d{6})/(?:(?P<station>R\d{1,6})/)?)?"
-    r"|(?P<city>C\d{1,6})/(?:(?P<town>C\d{1,6})/)?)?"
-)
-"""A location's top page path, in either tree; a list path or a query doesn't match."""
-
-
 def list_page_path(query: SearchQuery) -> str:
     """Return the list path the site itself links to, e.g. `/tokyo/A1302/rstLst/udon/`."""
     path = top_page_path(query) + "rstLst/"
@@ -278,17 +249,8 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
 async def _resolve(resolver: LocationResolver, where: LocationInput) -> LocationInput:
     """Return the codes of the one place `where.name` means, or raise with alternatives."""
     name = where.name or ""
-    description = f"name={name!r}"
-    match await resolver.resolve(where.prefecture, name, where.kind):
-        case Resolved(path=path):
-            codes = parse_location_path(where.prefecture, path)
-            return codes.model_copy(update={"name": name, "kind": where.kind})
-        case Ambiguous(alternatives=alternatives):
-            message = f"{name} matches several places in {where.prefecture}"
-            raise AmbiguousLocationError(description, message, alternatives)
-        case NotFound(alternatives=alternatives):
-            message = f"no place in {where.prefecture} is named {name}"
-            raise NotFoundError(description, message, alternatives)
+    codes, _ = await resolver.place(where.prefecture, name, where.kind)
+    return codes.model_copy(update={"name": name, "kind": where.kind})
 
 
 def _searched_location(

@@ -1,6 +1,6 @@
 """SQLite storage for the location catalogue (`add-location-catalogue` design D2).
 
-The catalogue is a cache of what tabelog.com's location pages said, and of the
+The catalogue is a cache of what tabelog.com's location lists said, and of the
 suggestions and redirects name resolution read (`exact-location-names` design
 D5): deleting the database loses only time. It lives in `<data_dir>/catalogue.sqlite3`, or in
 memory when no data directory is configured. Statements touch a few rows, far
@@ -84,9 +84,9 @@ class StoredLocation(BaseModel):
     parent: str
     """The parent's code as the site gives it; a prefecture slug for areas."""
     name: str | None
-    """NFKC-normalised Japanese name; `None` when learnt from a page that didn't name it."""
+    """NFKC-normalised Japanese name; `None` when learnt from a path or page that didn't name it."""
     position: int = 0
-    """Order on the parent's page."""
+    """Order in the parent's list."""
     confirmed_at: float
     """When the site last showed this location (seconds since the epoch)."""
 
@@ -141,11 +141,11 @@ class CatalogueStore:
         return rows[0] if rows else None
 
     def children(self, parent: str) -> list[StoredLocation]:
-        """Return the known locations directly under `parent`, in page order."""
+        """Return the known locations directly under `parent`, in list order."""
         return self._select("WHERE parent = ? ORDER BY position, code", (parent,))
 
     def in_prefecture(self, prefecture: Prefecture) -> list[StoredLocation]:
-        """Return every known location in a prefecture, top levels first, in page order."""
+        """Return every known location in a prefecture, top levels first, in list order."""
         return self._select(
             "WHERE prefecture = ? ORDER BY " + LEVEL_ORDER + ", position, code", (prefecture.value,)
         )

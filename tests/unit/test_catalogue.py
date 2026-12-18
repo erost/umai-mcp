@@ -1,8 +1,13 @@
-"""The location catalogue on a real `TabelogClient` over a mock transport."""
+"""The location catalogue on a real `TabelogClient` over a mock transport.
 
-from collections.abc import AsyncGenerator
+Locations are listed from tabelog.com's JSON location lists (`location-apis`
+design D1); each test names the `location-catalogue` scenario it stands for.
+"""
+
+import json
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from pathlib import Path
+from urllib.parse import urlencode
 
 import anyio
 import httpx2
@@ -12,7 +17,7 @@ from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
-from umai_mcp.tabelog.errors import InvalidQueryError, NetworkError, NotFoundError
+from umai_mcp.tabelog.errors import NetworkError, NotFoundError, ParseError
 from umai_mcp.tabelog.models import (
     Location,
     LocationKind,
@@ -22,81 +27,55 @@ from umai_mcp.tabelog.models import (
     SearchResults,
 )
 
-SITE = "https://tabelog.com"
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "html"
 DAY = 86_400.0
 MAX_AGE = 30 * DAY
 
 
-def location_html(
-    trail: list[tuple[str, str]], current: str, children: list[tuple[str, str]]
-) -> str:
-    crumbs = "".join(
-        f'<li class="c-breadcrumbs__item"><a href="{SITE}{href}">{name}</a></li>'
-        for href, name in trail
-    )
-    links = "".join(
-        f'<li class="list-balloon__list-item"><a href="{SITE}{href}">{name}</a></li>'
-        for href, name in children
-    )
-    return (
-        "<html lang='ja'><head><title>グルメ</title></head><body>"
-        '<div id="js-leftnavi-area-balloon"><ol class="c-breadcrumbs c-breadcrumbs--mappin">'
-        f'{crumbs}<li class="c-breadcrumbs__item is-current"><span>{current}</span></li></ol>'
-        f"<ul>{links}</ul></div></body></html>"
-    )
+def areas_of(prefecture_id: int) -> str:
+    return f"/web-api/v1/area1-list?{urlencode({'prefectureId': prefecture_id})}"
 
 
-TOKYO = ("/tokyo/", "東京都")
-UENO_AREA = ("/tokyo/A1311/", "上野・浅草・日暮里")
-UENO = ("/tokyo/A1311/A131101/", "上野・御徒町・湯島")
-SHIBUYA_AREA = ("/tokyo/A1303/", "渋谷・恵比寿・代官山")
+def sub_areas_of(area: str) -> str:
+    return f"/web-api/v1/area2-list?{urlencode({'area1Code': area})}"
 
 
-def tree() -> dict[str, str]:
-    """A small Tokyo: three areas, a few sub-areas and stations."""
+def stations_of(sub_area: str) -> str:
+    return f"/web-api/v1/station-list?{urlencode({'area2Code': sub_area})}"
+
+
+def answer(key: str, entries: Sequence[tuple[str | int, str]]) -> object:
+    return {key: [{"name": name, "code": code} for code, name in entries]}
+
+
+TOKYO_AREAS = areas_of(13)
+UENO_AREA = sub_areas_of("A1311")
+UENO = stations_of("A131101")
+
+
+def tree() -> dict[str, object]:
+    """A small Tokyo, and Osaka's city area: lists by path."""
     return {
-        "/tokyo/": location_html(
-            [],
-            "東京都",
+        TOKYO_AREAS: answer(
+            "area1List",
             [
-                ("/tokyo/A1301/", "銀座・新橋・有楽町"),
-                ("/tokyo/A1303/", "渋谷・恵比寿・代官山"),
-                ("/tokyo/A1311/", "上野・浅草・日暮里"),
+                ("A1301", "銀座・新橋・有楽町"),
+                ("A1303", "渋谷・恵比寿・代官山"),
+                ("A1311", "上野・浅草・日暮里"),
             ],
         ),
-        "/tokyo/A1301/": location_html(
-            [TOKYO], "銀座・新橋・有楽町", [("/tokyo/A1301/A130101/", "銀座")]
-        ),
-        "/tokyo/A1303/": location_html(
-            [TOKYO],
-            "渋谷・恵比寿・代官山",
-            [("/tokyo/A1303/A130301/", "渋谷"), ("/tokyo/A1303/A130302/", "恵比寿")],
-        ),
-        "/tokyo/A1303/A130302/": location_html(
-            [TOKYO, SHIBUYA_AREA], "恵比寿", [("/tokyo/A1303/A130302/R9001/rstLst/", "恵比寿駅")]
-        ),
-        "/tokyo/A1311/": location_html(
-            [TOKYO],
-            "上野・浅草・日暮里",
-            [("/tokyo/A1311/A131101/", "上野・御徒町・湯島"), ("/tokyo/A1311/A131102/", "浅草")],
-        ),
-        "/tokyo/A1311/A131101/": location_html(
-            [TOKYO, UENO_AREA],
-            "上野・御徒町・湯島",
-            [
-                ("/tokyo/A1311/A131101/R1157/rstLst/", "上野駅"),
-                ("/tokyo/A1311/A131101/R1937/rstLst/", "御徒町駅"),
-            ],
-        ),
+        sub_areas_of("A1303"): answer("area2List", [("A130301", "渋谷"), ("A130302", "恵比寿")]),
+        UENO_AREA: answer("area2List", [("A131101", "上野・御徒町・湯島"), ("A131102", "浅草")]),
+        UENO: answer("stationList", [(1157, "上野駅"), (1937, "御徒町駅")]),
+        areas_of(27): answer("area1List", [("A2701", "大阪市")]),
+        sub_areas_of("A2701"): answer("area2List", [("A270101", "梅田"), ("A270202", "難波")]),
     }
 
 
 class Site:
-    """Serves pages by path (404 otherwise) and records the paths requested."""
+    """Serves JSON lists by path (404 otherwise) and records the paths requested."""
 
-    def __init__(self, pages: dict[str, str]) -> None:
-        self.pages = pages
+    def __init__(self, lists: dict[str, object]) -> None:
+        self.lists = lists
         self.requests: list[str] = []
         self.fail = False
 
@@ -106,9 +85,9 @@ class Site:
         if self.fail:
             message = "down"
             raise httpx2.ConnectError(message, request=request)
-        if path not in self.pages:
+        if path not in self.lists:
             return httpx2.Response(404, text="")
-        return httpx2.Response(200, text=self.pages[path])
+        return httpx2.Response(200, text=json.dumps(self.lists[path], ensure_ascii=False))
 
 
 class Clock:
@@ -125,18 +104,13 @@ async def no_sleep(_seconds: float) -> None:
 
 @asynccontextmanager
 async def catalogue_for(
-    site: Site, clock: Clock | None = None, budget: int = 5
+    site: Site, clock: Clock | None = None
 ) -> AsyncGenerator[tuple[LocationCatalogue, CatalogueStore]]:
     settings = Settings(cache_ttl=0, request_interval=1)
     store = CatalogueStore.open(None)
     client = TabelogClient(settings, transport=httpx2.MockTransport(site), sleep=no_sleep)
     async with client:
-        yield (
-            LocationCatalogue(
-                client, store, max_age=MAX_AGE, fetch_budget=budget, clock=clock or Clock()
-            ),
-            store,
-        )
+        yield LocationCatalogue(client, store, max_age=MAX_AGE, clock=clock or Clock()), store
     store.close()
 
 
@@ -144,57 +118,119 @@ def codes(locations: list[Location] | tuple[Location, ...]) -> list[str]:
     return [location.code for location in locations]
 
 
-# --- 5.1 children ------------------------------------------------------------
+# --- listing from the JSON lists ----------------------------------------------
 
 
 @pytest.mark.anyio
-async def test_children_from_synthetic_fixtures() -> None:
-    pages = {
-        "/tokyo/": (FIXTURES / "location_prefecture.html").read_text(),
-        "/tokyo/A1311/": (FIXTURES / "location_area.html").read_text(),
-        "/tokyo/A1311/A131101/": (FIXTURES / "location_sub_area.html").read_text(),
-    }
-    async with catalogue_for(Site(pages)) as (catalogue, _):
+async def test_prefectures_areas() -> None:
+    site, clock = Site(tree()), Clock()
+    async with catalogue_for(site, clock) as (catalogue, store):
         areas = await catalogue.children(Prefecture.TOKYO)
+        ueno = store.get("A1311")
+
+    assert site.requests == [TOKYO_AREAS]
+    assert codes(areas) == ["A1301", "A1303", "A1311"]
+    assert {area.kind for area in areas} == {LocationKind.AREA}
+    assert ueno is not None
+    assert (ueno.parent, ueno.name, ueno.confirmed_at) == ("tokyo", "上野・浅草・日暮里", clock.now)
+
+
+@pytest.mark.anyio
+async def test_areas_sub_areas_and_sub_areas_stations() -> None:
+    site = Site(tree())
+    async with catalogue_for(site) as (catalogue, store):
+        await catalogue.children(Prefecture.TOKYO)
+        site.requests.clear()
         sub_areas = await catalogue.children(Prefecture.TOKYO, "A1311")
         stations = await catalogue.children(Prefecture.TOKYO, "A131101")
+        ueno = store.get("A131101")
 
-    assert len(areas) == 31
-    assert {area.kind for area in areas} == {LocationKind.AREA}
-    assert codes(sub_areas)[0] == "A131101"
-    assert len(stations) == 10
-    first = stations[0]
-    assert (first.kind, first.code) == (LocationKind.STATION, "R1157")
-    assert first.area is not None
-    assert first.area.code == "A1311"
-    assert first.sub_area is not None
-    assert first.sub_area.code == "A131101"
+    assert site.requests == [UENO_AREA, UENO]
+    assert codes(sub_areas) == ["A131101", "A131102"]
+    assert codes(stations) == ["R1157", "R1937"]
+    assert ueno is not None
+    assert ueno.parent == "A1311"
 
 
 @pytest.mark.anyio
-async def test_fresh_listing_sends_no_request_and_stale_listing_refetches() -> None:
+async def test_station_under_its_sub_area() -> None:
+    async with catalogue_for(Site(tree())) as (catalogue, store):
+        await catalogue.children(Prefecture.TOKYO, "A1311")
+        [ueno, _] = await catalogue.children(Prefecture.TOKYO, "A131101")
+        stored = store.get("R1157")
+
+    assert stored is not None
+    assert stored.parent == "A131101"
+    assert ueno.name == "上野駅"
+    assert ueno.sub_area == Place(code="A131101", name="上野・御徒町・湯島")
+    assert ueno.area == Place(code="A1311", name="上野・浅草・日暮里")
+
+
+@pytest.mark.anyio
+async def test_sub_area_filed_under_a_city_area() -> None:
+    async with catalogue_for(Site(tree())) as (catalogue, store):
+        await catalogue.children(Prefecture.OSAKA, "A2701")
+        namba = store.get("A270202")
+
+    assert namba is not None
+    assert namba.parent == "A2701"
+
+
+@pytest.mark.anyio
+async def test_station_has_no_children() -> None:
+    site = Site(tree())
+    async with catalogue_for(site) as (catalogue, _):
+        await catalogue.children(Prefecture.TOKYO, "A1311")
+        await catalogue.children(Prefecture.TOKYO, "A131101")
+        site.requests.clear()
+
+        assert await catalogue.children(Prefecture.TOKYO, "R1157") == []
+    assert site.requests == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", ["network", "not-found", "wrong-shape"])
+async def test_access_errors_pass_through(failure: str) -> None:
+    site = Site(tree())
+    if failure == "network":
+        site.fail = True
+    elif failure == "not-found":
+        del site.lists[TOKYO_AREAS]
+    else:
+        site.lists[TOKYO_AREAS] = {"areas": []}
+    errors = {"network": NetworkError, "not-found": NotFoundError, "wrong-shape": ParseError}
+    async with catalogue_for(site) as (catalogue, store):
+        with pytest.raises(errors[failure]):
+            await catalogue.children(Prefecture.TOKYO)
+
+        assert store.in_prefecture(Prefecture.TOKYO) == []
+        assert store.listed_at("tokyo") is None
+
+
+@pytest.mark.anyio
+async def test_fresh_list_served_from_the_catalogue_and_stale_list_refetched() -> None:
     site, clock = Site(tree()), Clock()
     async with catalogue_for(site, clock) as (catalogue, _):
         await catalogue.children(Prefecture.TOKYO)
         clock.now += 2 * DAY
         await catalogue.children(Prefecture.TOKYO)
-        assert site.requests == ["/tokyo/"]
+        assert site.requests == [TOKYO_AREAS]
 
+        site.lists[TOKYO_AREAS] = answer("area1List", [("A1311", "上野・浅草・日暮里・新名")])
         clock.now += 29 * DAY
-        await catalogue.children(Prefecture.TOKYO)
+        areas = await catalogue.children(Prefecture.TOKYO)
 
-    assert site.requests == ["/tokyo/", "/tokyo/"]
+    assert site.requests == [TOKYO_AREAS, TOKYO_AREAS]
+    assert [(a.code, a.name) for a in areas] == [("A1311", "上野・浅草・日暮里・新名")]
 
 
 @pytest.mark.anyio
-async def test_vanished_child_is_evicted_with_its_descendants() -> None:
+async def test_location_gone_from_its_parents_list() -> None:
     site, clock = Site(tree()), Clock()
     async with catalogue_for(site, clock) as (catalogue, store):
         await catalogue.children(Prefecture.TOKYO, "A1311")
         await catalogue.children(Prefecture.TOKYO, "A131101")
-        site.pages["/tokyo/A1311/"] = location_html(
-            [TOKYO], "上野・浅草・日暮里", [("/tokyo/A1311/A131102/", "浅草")]
-        )
+        site.lists[UENO_AREA] = answer("area2List", [("A131102", "浅草")])
         clock.now += MAX_AGE
 
         sub_areas = await catalogue.children(Prefecture.TOKYO, "A1311")
@@ -211,183 +247,56 @@ async def test_concurrent_lookups_send_one_request() -> None:
         for _ in range(3):
             group.start_soon(catalogue.children, Prefecture.TOKYO)
 
-    assert site.requests == ["/tokyo/"]
-
-
-@pytest.mark.anyio
-async def test_not_found_parent_is_evicted() -> None:
-    site, clock = Site(tree()), Clock()
-    async with catalogue_for(site, clock) as (catalogue, store):
-        await catalogue.children(Prefecture.TOKYO, "A1311")
-        del site.pages["/tokyo/A1311/A131101/"]
-
-        with pytest.raises(NotFoundError):
-            await catalogue.children(Prefecture.TOKYO, "A131101")
-
-        assert store.get("A131101") is None
-        assert store.get("A131102") is not None
-
-
-@pytest.mark.anyio
-async def test_access_errors_pass_through_and_change_nothing() -> None:
-    site = Site(tree())
-    site.fail = True
-    async with catalogue_for(site) as (catalogue, store):
-        with pytest.raises(NetworkError):
-            await catalogue.children(Prefecture.TOKYO)
-
-        assert store.in_prefecture(Prefecture.TOKYO) == []
-        assert store.listed_at("tokyo") is None
+    assert site.requests == [TOKYO_AREAS]
 
 
 @pytest.mark.anyio
 async def test_unknown_parents() -> None:
-    async with catalogue_for(Site(tree())) as (catalogue, _):
-        # An unknown area can be fetched by its code alone...
+    site = Site(tree())
+    async with catalogue_for(site) as (catalogue, _):
+        # An unknown area is looked for in its prefecture's list...
         assert codes(await catalogue.children(Prefecture.TOKYO, "A1303")) == ["A130301", "A130302"]
-        # ...an unknown sub-area cannot, and an area of another prefecture is refused.
+        assert site.requests == [TOKYO_AREAS, sub_areas_of("A1303")]
+        # ...and refused when the list doesn't have it: an empty list proves nothing.
+        with pytest.raises(NotFoundError, match="list its parent first"):
+            await catalogue.children(Prefecture.TOKYO, "A1399")
+        # An unknown sub-area is looked for under the area its code starts with...
         with pytest.raises(NotFoundError, match="list its parent first"):
             await catalogue.children(Prefecture.TOKYO, "A131199")
+        assert site.requests[-1] == UENO_AREA
+        # ...a station is never looked for, and another prefecture's code is refused.
         with pytest.raises(NotFoundError, match="list its parent first"):
-            await catalogue.children(Prefecture.OSAKA, "A1311")
+            await catalogue.children(Prefecture.TOKYO, "R9999")
         with pytest.raises(NotFoundError, match="not in osaka"):
-            await catalogue.children(Prefecture.OSAKA, "A130301")
+            await catalogue.children(Prefecture.OSAKA, "A1311")
+    assert site.requests == [TOKYO_AREAS, sub_areas_of("A1303"), UENO_AREA]
 
 
 @pytest.mark.anyio
-async def test_a_station_has_no_children() -> None:
+async def test_a_sub_area_from_a_cold_catalogue() -> None:
     site = Site(tree())
     async with catalogue_for(site) as (catalogue, _):
-        await catalogue.children(Prefecture.TOKYO, "A1311")
-        await catalogue.children(Prefecture.TOKYO, "A131101")
+        stations = await catalogue.children(Prefecture.TOKYO, "A131101")
 
-        assert await catalogue.children(Prefecture.TOKYO, "R1157") == []
-    assert len(site.requests) == 2
-
-
-# --- 5.2 resolve ---------------------------------------------------------------
+    assert site.requests == [TOKYO_AREAS, UENO_AREA, UENO]
+    assert stations[0].area == Place(code="A1311", name="上野・浅草・日暮里")
 
 
 @pytest.mark.anyio
-async def test_station_found_by_descending_from_a_cold_catalogue() -> None:
-    site = Site(tree())
+async def test_a_sub_area_under_an_unknown_area_code() -> None:
+    site = Site(tree() | {stations_of("A270202"): answer("stationList", [])})
     async with catalogue_for(site) as (catalogue, _):
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "上野駅")
+        with pytest.raises(NotFoundError, match="list its parent first"):
+            await catalogue.children(Prefecture.OSAKA, "A270202")  # filed under A2701
+        await catalogue.children(Prefecture.OSAKA, "A2701")
 
-    assert site.requests == ["/tokyo/", "/tokyo/A1311/", "/tokyo/A1311/A131101/"]
-    assert resolution.fetched == 3
-    assert not resolution.incomplete
-    best = resolution.matches[0]
-    assert (best.kind, best.code, best.name) == (LocationKind.STATION, "R1157", "上野駅")
-    assert best.area == Place(code="A1311", name="上野・浅草・日暮里")
-    assert best.sub_area == Place(code="A131101", name="上野・御徒町・湯島")
+        assert await catalogue.children(Prefecture.OSAKA, "A270202") == []
 
-
-@pytest.mark.anyio
-async def test_a_known_name_costs_nothing() -> None:
-    site = Site(tree())
-    async with catalogue_for(site) as (catalogue, _):
-        await catalogue.resolve(Prefecture.TOKYO, "上野駅")
-        site.requests.clear()
-
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "上野駅")
-
-    assert site.requests == []
-    assert resolution.fetched == 0
-    assert resolution.matches[0].code == "R1157"
+    assert site.requests[:1] == [areas_of(27)]  # A2702 is not an area: never requested
+    assert sub_areas_of("A2702") not in site.requests
 
 
-@pytest.mark.anyio
-async def test_the_branch_named_like_the_query_is_searched_first() -> None:
-    site = Site(tree())
-    async with catalogue_for(site) as (catalogue, _):
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "恵比寿駅")
-
-    assert site.requests == ["/tokyo/", "/tokyo/A1303/", "/tokyo/A1303/A130302/"]
-    assert resolution.matches[0].code == "R9001"
-
-
-@pytest.mark.anyio
-async def test_full_width_and_half_width_are_the_same() -> None:
-    pages = tree()
-    pages["/tokyo/A1301/"] = location_html(
-        [TOKYO], "銀座・新橋・有楽町", [("/tokyo/A1301/A130199/", "ＯＢＰ")]
-    )
-    async with catalogue_for(Site(pages)) as (catalogue, _):
-        await catalogue.children(Prefecture.TOKYO, "A1301")
-
-        full = await catalogue.resolve(Prefecture.TOKYO, "ＯＢＰ")
-        half = await catalogue.resolve(Prefecture.TOKYO, "OBP")
-
-    assert codes(full.matches) == codes(half.matches) == ["A130199"]
-    assert full.name == half.name == "OBP"
-
-
-@pytest.mark.anyio
-async def test_budget_exhausted_returns_no_match_marked_incomplete() -> None:
-    site = Site(tree())
-    async with catalogue_for(site, budget=2) as (catalogue, _):
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "どこにもない駅")
-
-    assert len(site.requests) == 2
-    assert resolution.matches == ()
-    assert resolution.incomplete
-    assert resolution.fetched == 2
-
-
-@pytest.mark.anyio
-async def test_a_complete_search_without_match_is_not_incomplete() -> None:
-    async with catalogue_for(Site(tree()), budget=20) as (catalogue, _):
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "どこにもない")
-
-    assert resolution.matches == ()
-    assert not resolution.incomplete
-
-
-@pytest.mark.anyio
-async def test_closest_matches_are_returned_when_the_budget_runs_out() -> None:
-    async with catalogue_for(Site(tree()), budget=1) as (catalogue, _):
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "上野駅")
-
-    # Only /tokyo/ was fetched: its 上野 area is the closest match so far.
-    assert codes(resolution.matches) == ["A1311"]
-    assert resolution.incomplete
-
-
-@pytest.mark.anyio
-async def test_ranking_exact_before_prefix_and_kind_preference() -> None:
-    async with catalogue_for(Site(tree())) as (catalogue, _):
-        await catalogue.resolve(Prefecture.TOKYO, "上野駅")
-
-        ueno = await catalogue.resolve(Prefecture.TOKYO, "上野")
-        stations = await catalogue.resolve(Prefecture.TOKYO, "上野", LocationKind.STATION)
-
-    # 上野駅 without 駅 is exactly 上野; then the prefix matches, broadest first.
-    assert codes(ueno.matches) == ["R1157", "A1311", "A131101"]
-    assert codes(stations.matches) == ["R1157"]
-
-
-@pytest.mark.anyio
-async def test_an_empty_name_is_an_invalid_query() -> None:
-    async with catalogue_for(Site(tree())) as (catalogue, _):
-        with pytest.raises(InvalidQueryError):
-            await catalogue.resolve(Prefecture.TOKYO, " 　")
-
-
-@pytest.mark.anyio
-async def test_a_branch_gone_during_resolution_is_skipped() -> None:
-    pages = tree()
-    del pages["/tokyo/A1311/"]
-    site = Site(pages)
-    async with catalogue_for(site) as (catalogue, store):
-        resolution = await catalogue.resolve(Prefecture.TOKYO, "上野駅")
-
-        assert store.get("A1311") is None
-    assert "/tokyo/A1311/" in site.requests
-    assert resolution.matches == ()
-
-
-# --- 5.3 check, confirm, evict --------------------------------------------------
+# --- searches: check, confirm, evict, learn --------------------------------------------------
 
 
 def query(**codes: str) -> SearchQuery:
@@ -464,7 +373,40 @@ async def test_locate_and_from_settings() -> None:
         assert catalogue.locate(Prefecture.OSAKA, "A131101") is None
         assert catalogue.locate(Prefecture.TOKYO, "A9999") is None
 
-        settings = Settings(catalogue_fetch_budget=1)
+        settings = Settings(catalogue_max_age=1)
         async with TabelogClient(settings) as client:
             built = LocationCatalogue.from_settings(client, store, settings)
             assert isinstance(built, LocationCatalogue)
+
+
+@pytest.mark.anyio
+async def test_learn_records_a_resolved_chain_and_names_it() -> None:
+    async with catalogue_for(Site(tree())) as (catalogue, store):
+        await catalogue.children(Prefecture.TOKYO, "A1311")
+        resolved = Location(
+            prefecture=Prefecture.TOKYO,
+            area=Place(code="A1311"),
+            sub_area=Place(code="A131101"),
+            station=Place(code="R1157", name="上野駅"),
+        )
+
+        learnt = catalogue.learn(resolved)
+        station = store.get("R1157")
+
+    assert learnt.station == Place(code="R1157", name="上野駅")
+    assert learnt.sub_area == Place(code="A131101", name="上野・御徒町・湯島")  # known name kept
+    assert learnt.area == Place(code="A1311", name="上野・浅草・日暮里")
+    assert station is not None
+    assert station.parent == "A131101"
+
+
+@pytest.mark.anyio
+async def test_learn_leaves_cities_and_towns_alone() -> None:
+    town = Location(
+        prefecture=Prefecture.TOKYO,
+        city=Place(code="C13114"),
+        town=Place(code="C36655", name="本町(東京都 中野区)"),
+    )
+    async with catalogue_for(Site({})) as (catalogue, store):
+        assert catalogue.learn(town) == town
+        assert store.in_prefecture(Prefecture.TOKYO) == []

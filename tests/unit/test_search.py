@@ -35,13 +35,13 @@ from umai_mcp.tabelog.models import (
     SearchStatus,
     Sort,
 )
+from umai_mcp.tabelog.paths import parse_location_path
 from umai_mcp.tabelog.resolver import REDIRECT_PATH, SUGGEST_PATH, LocationResolver
 from umai_mcp.tabelog.search import (
     SearchOutcome,
     list_page_path,
     needs_list_page,
     parse_location,
-    parse_location_path,
     parse_query,
     run_search,
     search_restaurants,
@@ -367,6 +367,11 @@ UENO_STATION_YAKITORI_RANKING = f"{UENO_STATION_YAKITORI}?Srt=D&SrtT=rt&sort_mod
 UENO_CODES = {"area": "A1311", "sub_area": "A131101", "station": "R1157"}
 
 
+KNOWN_UENO = Location(
+    prefecture=Prefecture.TOKYO, area=Place(code="A1311"), sub_area=Place(code="A131101")
+)
+
+
 def tokyo() -> dict[str, str | httpx2.Response | Exception]:
     return {
         "/tokyo/": top_page([], "東京都", [("/tokyo/A1311/", "上野・浅草・日暮里")], 139_000),
@@ -417,7 +422,7 @@ async def searching(
     async with client_for(site, solver) as client:
         yield (
             client,
-            LocationCatalogue(client, store, max_age=30 * 86_400, fetch_budget=5),
+            LocationCatalogue(client, store, max_age=30 * 86_400),
             LocationResolver(client, store, max_age=30 * 86_400),
         )
     store.close()
@@ -502,7 +507,7 @@ async def test_a_search_by_codes_sends_exactly_one_request() -> None:
 async def test_a_known_wrong_pair_fails_without_a_request() -> None:
     site = Pages(tokyo())
     async with searching(site) as (client, catalogue, resolver):
-        await catalogue.children(Prefecture.TOKYO, "A1311")
+        catalogue.learn(KNOWN_UENO)  # as a resolved name records it
         site.requests.clear()
 
         with pytest.raises(NotFoundError, match="A131101 is in A1311"):
@@ -542,7 +547,7 @@ async def test_zero_results_keep_and_confirm_the_location() -> None:
 async def test_not_found_evicts_the_location() -> None:
     site = Pages(tokyo())
     async with searching(site) as (client, catalogue, resolver):
-        await catalogue.children(Prefecture.TOKYO, "A1311")
+        catalogue.learn(KNOWN_UENO)  # as a resolved name records it
         del site.pages["/tokyo/A1311/A131101/"]  # the site no longer has it
 
         with pytest.raises(NotFoundError):

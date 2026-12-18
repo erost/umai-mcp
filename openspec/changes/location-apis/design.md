@@ -50,16 +50,18 @@ Each answer is validated with a small pydantic model in `tabelog/locations_api.p
 
 The prefecture id is `int(prefecture.code)`, because `prefecture-list` confirms they match. So `prefecture-list` is never fetched.
 
+**Unknown codes get an empty list, not an error** (checked live on 2026-12-18: `area2-list?area1Code=A1399`, `station-list?area2Code=A139999`, `area1-list?prefectureId=99` all answer 200 with `[]`). An empty list can't tell "no children" from "no such place", so a parent the catalogue doesn't know is looked for where it would be listed: an area in its prefecture's list, a sub-area in the list of the area its code starts with (`A131101` in `A1311`). Either costs at most two extra requests, cached. A sub-area filed elsewhere (`A270202` under `A2701`) needs its area listed first, and a station is never looked for: both give `location_not_found`, as before. This makes "browse the stations of a sub-area" work from a cold catalogue.
+
 *Alternative:* derive sub-area lists from area pages, as today. Rejected by the issue: no HTML location parsing.
 
 ### D2. Breadcrumb and path helpers move; page parsing goes
 
 - `read_breadcrumb`, `BREADCRUMB` and `BREADCRUMB_CURRENT` move to `parsers/breadcrumb.py`. `restaurant_list.py` and the synthesis script import them from there, and `restaurant_list.SELECTORS` still covers them.
-- `parse_location_href`, `kind_of` and `location_from_codes` move to `tabelog/paths.py`, next to `exact-location-names`' `parse_location_path`. The two parsers merge if they turn out to overlap.
+- `parse_location_href`, `kind_of` and `location_from_codes` move to `tabelog/paths.py`, next to `exact-location-names`' `parse_location_path`. The two parsers did overlap, so they now share one pattern for both trees: nested codes only (`A####/A######/R…/`, `C…/C…/`), with an optional `rstLst/…` that `parse_location_path` refuses. The page parser's looser pattern (a station straight under an area) only served picker links.
 - Removed:
   - `parse_location_page`, `LocationPage`, `ChildLink`, `PICKER`, `PICKER_LINKS`, `NOT_FOUND_TITLE` (unless the synthesis script still needs it, in which case it moves with the breadcrumb), and `location_page.SELECTORS`;
   - `tests/fixtures/html/location_*.html`, `test_location_page.py`, `test_location_fixtures.py` and their snapshots;
-  - the location page step in `scripts/synthesize_fixture.py`.
+  - the location page step in `scripts/synthesize_fixture.py`: the picker is no longer kept, and breadcrumb links to cities and towns now keep their codes with generated names (`市町N`) instead of becoming `施設N`, since the breadcrumb reader reads them (`exact-location-names`).
 
 The AGENTS.md rule "every parser ships with an HTML fixture" still holds. The JSON list readers aren't HTML parsers. They get synthetic JSON fixtures and tests (task 2.1).
 
@@ -67,13 +69,13 @@ The AGENTS.md rule "every parser ships with an HTML fixture" still holds. The JS
 
 ### D3. `find_locations` uses the resolver and the typed errors
 
-- **Name:** with a name, `find_locations` calls `LocationResolver.resolve(prefecture, name, kind)`. `Resolved` becomes `FoundLocations(locations=(location,))`. `Ambiguous` and `NotFound` become the typed errors.
+- **Name:** with a name, `find_locations` calls `LocationResolver.place(prefecture, name, kind)`, which both tools share: it resolves, reads the path back into codes, and raises the typed errors for `Ambiguous` and `NotFound`, with the same messages. The located place becomes `FoundLocations(locations=(location,))`. Its area-tree chain is recorded in the catalogue (`LocationCatalogue.learn`), as the redirect gives it, so the codes above it can be browsed next and known names fill in its levels.
 - **`kind`:** uses `exact-location-names`' six-value enum and is accepted only with a name.
 - **Reply:** `incomplete` is removed from `FoundLocations`.
 - **Errors:** they go through the same error mapping as `search_restaurants`. The mapping moves from `tools/search.py` to `tools/errors.py`, so both tools share one table.
 - **Description:** loses "fetches a few pages" and gains `exact-location-names`' guidance (ask the user; send back `name` and `kind`).
 
-A resolved city or town has no children to browse. Sending it as `parent` gives `invalid_query`, because the parent code must be `A` or `R`, which is unchanged.
+A resolved city or town has no children to browse. Sending it as `parent` gives `invalid_query` with `fields: ["parent"]`: the tool checks that a parent is an `A` or `R` code. The tool validates its arguments itself, like `search_restaurants`, so an unknown prefecture or kind is also `invalid_query` (with its field), not the SDK's own error.
 
 ### D4. The catalogue's name lookup and budget go
 

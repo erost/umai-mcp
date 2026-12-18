@@ -19,8 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue_store import CatalogueStore, SuggestedPlace
 from umai_mcp.tabelog.client import TabelogClient
-from umai_mcp.tabelog.errors import ParseError
-from umai_mcp.tabelog.models import Alternative, LocationKind, Prefecture
+from umai_mcp.tabelog.errors import AmbiguousLocationError, NotFoundError, ParseError
+from umai_mcp.tabelog.models import Alternative, LocationInput, LocationKind, Prefecture
+from umai_mcp.tabelog.paths import parse_location_path
 from umai_mcp.tabelog.text import normalize_text
 
 SUGGEST_PATH = "/web-api/v1/search-suggestions/area"
@@ -152,6 +153,26 @@ class LocationResolver:
             outcome=type(result).__name__,
         )
         return result
+
+    async def place(
+        self, prefecture: Prefecture, name: str, kind: LocationKind | None = None
+    ) -> tuple[LocationInput, Resolved]:
+        """Return the codes of the one place `name` means, and how it resolved.
+
+        Raises `AmbiguousLocationError` or `NotFoundError`, with the alternatives,
+        when the name means several places or none: the same errors for every
+        tool that takes a name.
+        """
+        description = f"name={name!r}"
+        match await self.resolve(prefecture, name, kind):
+            case Resolved() as resolved:
+                return parse_location_path(prefecture, resolved.path), resolved
+            case Ambiguous(alternatives=alternatives):
+                message = f"{name} matches several places in {prefecture}"
+                raise AmbiguousLocationError(description, message, alternatives)
+            case NotFound(alternatives=alternatives):
+                message = f"no place in {prefecture} is named {name}"
+                raise NotFoundError(description, message, alternatives)
 
     # --- candidates -----------------------------------------------------------
 
