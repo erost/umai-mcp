@@ -9,7 +9,7 @@ from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from umai_mcp.tabelog.errors import NotFoundError, ParseError
 from umai_mcp.tabelog.models import Page, RestaurantSummary, SearchResults
-from umai_mcp.tabelog.parsers.location_page import BREADCRUMB, BREADCRUMB_CURRENT, read_breadcrumb
+from umai_mcp.tabelog.parsers.breadcrumb import BREADCRUMB, BREADCRUMB_CURRENT, read_breadcrumb
 from umai_mcp.tabelog.text import normalize_text
 
 # Selectors, kept together so a site redesign is a one-place fix.
