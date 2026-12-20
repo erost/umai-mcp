@@ -1,6 +1,6 @@
 ## 1. Confirm tabelog.com's page limit
 
-- [ ] 1.1 With a solver, request a list page past the last page, and page 100 of a large area, to see what tabelog.com answers (not found, empty list, or the last page) and its limit; set the default of `search_max_page`, and revise D5 and its scenario if the answer is the last page again
+- [ ] 1.1 With a solver, request a list page past the last page, and page 100 of a large area, to see what tabelog.com answers (not found, empty list, or the last page) and its limit, and look for a page-size option on the list page's links and form (the size is assumed to be 20); set the default of `search_max_page`, and revise D5 and its scenario if the answer is the last page again
 
 ## 2. Query and paths
 
