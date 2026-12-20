@@ -1,0 +1,68 @@
+# Design
+
+## Context
+
+See proposal.md (Why) for motivation. The behaviour is in `specs/restaurant-search/spec.md`.
+
+Current state:
+- `SearchQuery` (prefecture, location codes, genre, sort) builds the top page path or the list path, `…/rstLst/<genre>/` with the sort parameters (`tabelog/search.py`: `top_page_path`, `list_page_path`, `needs_list_page`).
+- `search_restaurants` fetches the list page when a genre or a sort needs it and a solver is configured, and falls back to the top page (`partial`) when there is no solver or the list page stays challenged (`_degraded`).
+- `SearchCriteria(genre, sort)` and `CriteriaComparison` give `status`; `SearchOutcome` carries both.
+- `run_search` catches `NotFoundError` from the page and evicts the location from the catalogue.
+- Typed errors: `InvalidQueryError(fields)` becomes `invalid_query` with the tool's argument names.
+
+Checked 2026-12-20: `/tokyo/A1302/rstLst/2/` and `/tokyo/A1302/rstLst/100/` are answered with a challenge without a solver, so no page after the first can be read without one, and the limit tabelog.com puts on the page number could not be measured from here. The URL forms come from the archived `add-restaurant-search` design (page segment `udon/2/`, 20 results per page, `LstRange` codes).
+
+## Goals / Non-Goals
+
+**Goals:**
+- Pagination and the station radius, as the site's own links write them.
+- An agent that asks for "more" never gets the same restaurants twice.
+
+**Non-Goals:**
+- The lunch mode and the budget (the next change), `cond` filters, several pages in one call, new genres.
+- A cursor or `has_more` flag: `page` and `last_page` are enough to ask for the next page.
+
+## Decisions
+
+### D1. `page` and `radius` are part of the query
+
+`SearchQuery` gains `page: int = 1` and `radius: Radius | None = None`. `Radius` is an enum of the six non-default distances, each with its `LstRange` code. The tool argument is the number of metres, validated against the seven values in the tool (as `one_of` does for strings); 800 is accepted and normalised to none, so a client that always sends a radius gets the plain search. A radius without a `station` fails in the query's validator with `fields=("radius",)`, before any request. A page outside `1..max_page` fails the same way with `("page",)`; `max_page` comes from `Settings.search_max_page` and is passed to the query validation by the caller.
+
+### D2. Path and query string
+
+`list_page_path` appends the page segment after the genre when the page is above 1, then the query string: the sort parameters, then `LstRange`. `needs_list_page` is true for a genre, a sort, a radius or a page above 1. Page 1 with none of them is still the top page.
+
+### D3. Radius is a criterion, page is not
+
+`SearchCriteria` gains `radius: Radius | None`. The top page applies none, so a search that falls back to it is `partial` and `applied.radius` is none, as for genre and sort. The page is not a criterion: asking for page 2 and not getting it is an error (D4), never a `partial` result of page 1.
+
+### D4. Page 2 and later: no fallback
+
+In `search_restaurants()` (`tabelog/search.py`), a query with `page > 1` calls `fetch_page(list_page_path)` and lets `ChallengeBlockedError` pass; with no solver the direct request is still made, is challenged, and fails as `tabelog_blocked`, the same code as every other blocked case. That costs one challenged request at the request interval.
+
+Alternative: return page 1's top page as `partial` with `page: 1`. Rejected: the agent asked for page 2, and showing page 1 again looks like a result.
+
+### D5. Pages that do not exist
+
+For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists no restaurants, becomes `InvalidQueryError(fields=("page",))`. `run_search` does not evict the location in that case: a missing page says nothing about the location, which page 1 or an earlier call showed to exist. What tabelog.com does beyond the last page (not found, an empty list, or the last page again) is confirmed in task 1. The first two are handled here. If it serves the last page again, the page cannot be told from a real one without another request, so the spec's "page that does not exist" scenario is revised in task 1.1 and `last_page` is what keeps clients from asking.
+
+### D6. `page` and `last_page` in the result
+
+`SearchOutcome` gains `page` (the requested page) and `last_page`, `max(1, min(ceil(total / 20), max_page))`. The page size is a constant, 20, next to the parser. The reply stays flat: no nested paging object.
+
+### D7. The maximum page
+
+`Settings.search_max_page` (`UMAI_MCP_SEARCH_MAX_PAGE`, an integer of at least 1) defaults to tabelog.com's own limit on page numbers, which task 1 measures with a solver; the value used until then is 60, which is a guess to be replaced. It protects the client from asking tabelog.com for pages it does not serve, and lets an operator lower it. The issue asked for no cap of our own beyond tabelog.com's.
+
+### D8. Description
+
+The description gains a short paragraph: results come 20 at a time, ask for the next `page` only when the user wants more, `last_page` says where to stop, and the radius is for station searches. The input schema gets the radius values and the page's range.
+
+## Risks / Trade-offs
+
+- [Pages cannot be read without a solver] → page 2 fails as `tabelog_blocked` with no solver, and the tool description states that errors can be `tabelog_blocked`. A page 1 request is unaffected.
+- [The page limit is unmeasured] → task 1 measures it before the default is fixed. Until then 60 is provisional and the spec only says "the configured maximum".
+- [A client that asks for pages in a loop] → each call is one request at the request interval, and `last_page` and the description discourage it; there is no limit per conversation.
+- [A client that always sends 800] → 800 is the default and is normalised to none, so with an area search it gets a plain search, not an error.
+- [Radius makes a search `partial` without a solver] → as genre and sort do; the description already tells the model to report which criteria were not applied.
