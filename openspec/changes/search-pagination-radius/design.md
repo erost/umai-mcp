@@ -49,9 +49,11 @@ For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists
 
 ### D6. `page` and `last_page` in the result
 
-`SearchOutcome` gains `page` (the requested page) and `last_page`, `max(1, min(ceil(total / 20), max_page))`. The page size is a constant, 20, next to the parser. The reply stays flat: no nested paging object.
+`SearchOutcome` gains `page` (the requested page) and `last_page`, `max(1, min(ceil(total / 20), max_page))`. The page size is a constant, 20, next to the parser: it is what every captured list page showed, and no page-size parameter is known (checked in task 1.1; if the site has one, a later change can offer it). The reply stays flat: no nested paging object.
 
 ### D7. The maximum page
+
+The page size is tabelog.com's, not ours: the only thing configured here is how far a client may page.
 
 `Settings.search_max_page` (`UMAI_MCP_SEARCH_MAX_PAGE`, an integer of at least 1) defaults to tabelog.com's own limit on page numbers, which task 1 measures with a solver; the value used until then is 60, which is a guess to be replaced. It protects the client from asking tabelog.com for pages it does not serve, and lets an operator lower it. The issue asked for no cap of our own beyond tabelog.com's.
 
