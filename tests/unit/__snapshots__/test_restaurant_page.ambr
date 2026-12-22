@@ -1,0 +1,55 @@
+# serializer version: 1
+# name: test_fixture_snapshot
+  dict({
+    'details': dict({
+      'access': '''
+        テスト1駅から徒歩5分
+        テスト1駅から500m
+      ''',
+      'address': '東京都テスト区1-2-3 テストビル',
+      'budget': '''
+        Dinner: ¥100,000~
+        Lunch: ¥30,000~¥39,999
+      ''',
+      'closed_days': '不定休',
+      'opened': None,
+      'opening_hours': '''
+        月・火・水・木・金
+        17:30 - 22:00
+        L.O. 料理20:00
+        土・日・祝日
+        11:30 - 15:00
+        L.O. 料理13:00
+        18:00 - 22:00
+        L.O. 料理20:00
+        ■ 営業時間
+        Lunch
+        12:30最終入店時間
+        土日祝日のみ営業
+        Dinner
+        19:30最終入店時間
+      ''',
+      'parking': '''
+        有
+        備考
+      ''',
+      'payment_methods': '''
+        カード可
+        (VISA、Master、JCB、AMEX、Diners)
+        電子マネー不可
+        QRコード決済不可
+      ''',
+      'phone': '03-0000-0000',
+      'private_rooms': '''
+        有
+        備考
+      ''',
+      'reservations': '予約可',
+      'seats': '53席',
+      'service_charge': '12%',
+      'smoking': '全席禁煙',
+      'website': 'https://example.com/restaurant-1',
+    }),
+    'name': 'Restaurant 1',
+  })
+# ---

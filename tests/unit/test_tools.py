@@ -152,7 +152,7 @@ async def test_both_tools_are_listed_with_enum_schemas() -> None:
     async with Client(create_server(Settings())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
 
-    assert set(tools) == {"search_restaurants", "find_locations"}
+    assert set(tools) == {"search_restaurants", "find_locations", "get_restaurant_details"}
     search = tools["search_restaurants"]
     assert "恵比寿駅" in (search.description or "")
     schema = str(search.input_schema)
@@ -445,3 +445,125 @@ async def test_find_locations_schema() -> None:
     for words in ("location_ambiguous", "location_not_found", "ask the user", "`name`", "`kind`"):
         assert words in description
     assert "fetches a few" not in description
+
+
+DETAILS_PAGE = "/tokyo/A1311/A131101/13000001/"
+DETAILS_HTML = (
+    Path(__file__).parents[1] / "fixtures" / "html" / "restaurant_page.html"
+).read_text()
+DETAILS_ANSWERS: dict[str, Answer] = {
+    "/tokyo/rstdtl/13000001/": httpx2.Response(302, headers={"location": f"{SITE}{DETAILS_PAGE}"}),
+}
+
+
+async def search_then_details(
+    arguments: dict[str, Any],
+    requests: list[str],
+    answers: Mapping[str, Answer] | None = None,
+    *,
+    search: bool = True,
+) -> CallToolResult:
+    """Run a search (which lists restaurant 13000001), then ask for details in the same session."""
+    server = create_server(Settings(), factory(requests, DETAILS_ANSWERS | dict(answers or {})))
+    async with Client(server) as client:
+        if search:
+            await client.call_tool("search_restaurants", SEARCH_UENO)
+        return await client.call_tool("get_restaurant_details", arguments)
+
+
+@pytest.mark.anyio
+async def test_restaurant_details_tool_is_published_without_the_access_story() -> None:
+    async with Client(create_server(Settings())) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    details = tools["get_restaurant_details"]
+    description = details.description or ""
+    for words in ("complete", "partial", "restaurant_not_found", "tabelog_blocked", "full details"):
+        assert words in description
+    for word in ("solver", "cloudflare", "challenge", "captcha"):
+        assert word not in description.lower()
+    assert details.input_schema["required"] == ["restaurant"]
+    assert details.output_schema is not None
+    assert {"status", "details", "summary"} <= set(details.output_schema["properties"])
+
+
+@pytest.mark.anyio
+async def test_restaurant_details_by_id_from_a_search_reads_the_page_once() -> None:
+    requests: list[str] = []
+    answers = {DETAILS_PAGE: httpx2.Response(200, text=DETAILS_HTML)}
+    server = create_server(Settings(), factory(requests, DETAILS_ANSWERS | answers))
+    async with Client(server) as client:
+        await client.call_tool("search_restaurants", SEARCH_UENO)
+        first = await client.call_tool("get_restaurant_details", {"restaurant": "13000001"})
+        again = await client.call_tool("get_restaurant_details", {"restaurant": "13000001"})
+
+    reply = first.structured_content
+    assert reply["status"] == "complete"
+    assert reply["id"] == "13000001"
+    assert reply["url"] == f"{SITE}{DETAILS_PAGE}"
+    assert reply["summary"]["name"] == "Restaurant 1"
+    assert reply["details"]["address"] == "東京都テスト区1-2-3 テストビル"
+    assert again.structured_content == reply
+    assert requests.count(DETAILS_PAGE) == 1
+    assert "/tokyo/rstdtl/13000001/" not in requests  # the search gave the path
+
+
+@pytest.mark.anyio
+async def test_restaurant_details_of_an_unseen_id_and_of_a_url() -> None:
+    answers = {DETAILS_PAGE: httpx2.Response(200, text=DETAILS_HTML)}
+    requests: list[str] = []
+    by_id = await search_then_details({"restaurant": "13000001"}, requests, answers, search=False)
+    by_url = await search_then_details(
+        {"restaurant": f"{SITE}{DETAILS_PAGE}"}, requests := [], answers, search=False
+    )
+
+    assert by_id.structured_content["status"] == "complete"
+    assert by_id.structured_content["summary"] is None
+    assert by_url.structured_content["details"]["phone"] == "03-0000-0000"
+    assert requests == [DETAILS_PAGE]  # a URL needs no lookup
+
+
+@pytest.mark.anyio
+async def test_a_blocked_page_is_partial_after_a_search_and_blocked_without_one() -> None:
+    blocked: dict[str, Answer] = {
+        DETAILS_PAGE: httpx2.Response(403, headers={"cf-mitigated": "challenge"}, text=CHALLENGE)
+    }
+    partial = await search_then_details({"restaurant": "13000001"}, [], blocked)
+    unseen = await search_then_details({"restaurant": "13000001"}, [], blocked, search=False)
+
+    reply = partial.structured_content
+    assert not partial.is_error
+    assert reply["status"] == "partial"
+    assert reply["details"] is None
+    assert reply["name"] == "Restaurant 1"
+    assert reply["summary"]["id"] == "13000001"
+    text = str(reply).lower()
+    assert not any(word in text for word in ("solver", "cloudflare", "challenge", "cause"))
+    assert json.loads(error_text(unseen)) == {"error": "tabelog_blocked"}
+
+
+@pytest.mark.anyio
+async def test_an_unknown_restaurant_is_not_found_even_after_a_search() -> None:
+    unknown = await search_then_details({"restaurant": "99999999"}, [], search=False)
+    gone = await search_then_details(
+        {"restaurant": "13000001"}, [], {DETAILS_PAGE: httpx2.Response(404, text="")}
+    )
+
+    assert json.loads(error_text(unknown)) == {"error": "restaurant_not_found"}
+    assert json.loads(error_text(gone)) == {"error": "restaurant_not_found"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("value", ["", "ebisu", "http://tabelog.com/tokyo/A1303/A130302/13000001/"])
+async def test_restaurant_details_rejects_what_is_not_a_restaurant(value: str) -> None:
+    result = await call("get_restaurant_details", {"restaurant": value})
+
+    assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": ["restaurant"]}
+
+
+@pytest.mark.anyio
+async def test_a_page_that_is_not_a_restaurant_page_is_unavailable() -> None:
+    answers = {DETAILS_PAGE: httpx2.Response(200, text="<html><body>x</body></html>")}
+    result = await search_then_details({"restaurant": "13000001"}, [], answers)
+
+    assert json.loads(error_text(result)) == {"error": "tabelog_unavailable"}

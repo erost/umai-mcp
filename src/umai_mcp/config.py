@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     cache_ttl: float = Field(default=600.0, ge=0)
     """Seconds a fetched page is served from memory; `0` disables the cache."""
 
+    restaurant_cache_ttl: float = Field(default=43_200.0, ge=0)
+    """Seconds a restaurant's details, and the summaries searches list, stay in memory (12 hours).
+
+    `0` keeps nothing: `get_restaurant_details` then never answers from a search.
+    """
+
     data_dir: Path | None = None
     """Directory for data kept across restarts (the location catalogue).
 

@@ -21,6 +21,7 @@ from umai_mcp.tabelog.errors import (
     InvalidQueryError,
     NetworkError,
     NotFoundError,
+    RestaurantNotFoundError,
     TabelogError,
 )
 from umai_mcp.tabelog.models import Alternative
@@ -51,6 +52,12 @@ class LocationFailure(BaseModel):
     alternatives: tuple[Alternative, ...]
 
 
+class RestaurantFailure(BaseModel):
+    """tabelog.com has no such restaurant."""
+
+    error: Literal["restaurant_not_found"]
+
+
 class QueryFailure(BaseModel):
     """An argument is not valid."""
 
@@ -59,7 +66,7 @@ class QueryFailure(BaseModel):
     """The tool arguments at fault."""
 
 
-type Failure = AccessFailure | LocationFailure | QueryFailure
+type Failure = AccessFailure | LocationFailure | QueryFailure | RestaurantFailure
 
 ACCESS_CODES: tuple[
     tuple[tuple[type[TabelogError], ...], Literal["tabelog_unreachable", "tabelog_blocked"]], ...
@@ -78,6 +85,8 @@ def failure_of(error: TabelogError, arguments: Mapping[str, str] | None = None) 
     """
     if isinstance(error, AmbiguousLocationError):
         return LocationFailure(error="location_ambiguous", alternatives=error.alternatives)
+    if isinstance(error, RestaurantNotFoundError):
+        return RestaurantFailure(error="restaurant_not_found")
     if isinstance(error, NotFoundError):
         return LocationFailure(error="location_not_found", alternatives=error.alternatives)
     if isinstance(error, InvalidQueryError | InvalidPathError):

@@ -37,6 +37,7 @@ from umai_mcp.tabelog.models import (
 )
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 from umai_mcp.tabelog.resolver import LocationResolver
+from umai_mcp.tabelog.restaurants import RestaurantMemory
 
 SORT_PARAMS: Mapping[Sort, tuple[tuple[str, str], ...]] = {
     Sort.STANDARD: (),
@@ -212,6 +213,7 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
     *,
     genre: Genre | None = None,
     sort: Sort = Sort.STANDARD,
+    memory: RestaurantMemory | None = None,
 ) -> SearchOutcome:
     """Search restaurants at a location given by codes or by name.
 
@@ -220,7 +222,8 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
     page is fetched. A pair the catalogue knows to be wrong fails without a
     request. Otherwise the search page is fetched (`search_restaurants`): success
     confirms the location in the catalogue, whichever page it came from, and a
-    "not found" answer removes it.
+    "not found" answer removes it. The restaurants of a successful search are kept in
+    `memory`, when given, for `get_restaurant_details`.
     """
     if where.name is not None:
         where = await _resolve(resolver, where)
@@ -234,6 +237,8 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
         raise
     results = searched.results
     catalogue.confirm(query, results)
+    if memory is not None:
+        memory.remember(results.restaurants)
     criteria = CriteriaComparison(requested=requested_criteria(query), applied=searched.applied)
     return SearchOutcome(
         path=results.path,

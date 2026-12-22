@@ -14,14 +14,16 @@ from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.resolver import LocationResolver
-from umai_mcp.tools import locations, search
+from umai_mcp.tabelog.restaurants import RestaurantMemory
+from umai_mcp.tools import locations, restaurant_details, search
 
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
 
 SERVER_NAME = "umai-mcp"
 INSTRUCTIONS = (
     "Search restaurants on tabelog.com. Places are named in Japanese: translate romaji "
-    "(Ebisu station -> 恵比寿駅) and use find_locations when a name is ambiguous."
+    "(Ebisu station -> 恵比寿駅) and use find_locations when a name is ambiguous. "
+    "get_restaurant_details gives one restaurant's page details, by id or URL from a search."
 )
 
 
@@ -53,6 +55,7 @@ def create_server(
                     client=client,
                     catalogue=LocationCatalogue.from_settings(client, store, settings),
                     resolver=LocationResolver.from_settings(client, store, settings),
+                    restaurants=RestaurantMemory.from_settings(settings),
                 )
         finally:
             store.close()
@@ -65,6 +68,7 @@ def create_server(
     )
     search.register(server)
     locations.register(server)
+    restaurant_details.register(server)
     return server
 
 

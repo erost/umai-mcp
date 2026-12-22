@@ -41,7 +41,7 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from umai_mcp.tabelog.models import LocationKind, Prefecture
-from umai_mcp.tabelog.parsers import breadcrumb, restaurant_list
+from umai_mcp.tabelog.parsers import breadcrumb, restaurant_list, restaurant_page
 from umai_mcp.tabelog.paths import kind_of, parse_location_href
 from umai_mcp.tabelog.text import normalize_text
 
@@ -66,6 +66,14 @@ LOCATION_NAMES = {
 """Generated names; towns share the cities' (their codes have the same shape)."""
 VOID_TAGS = frozenset({"area", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"})
 MISSING = frozenset({"", "-"})
+CLOSED_DAYS = re.compile(r"[月火水木金土日祝・、年末始不定休なし無]+")
+PAGE_VALUES = {
+    "address": "東京都テスト区1-2-3 テストビル",
+    "phone": "03-0000-0000",
+    "access": "テスト1駅から徒歩5分\nテスト1駅から500m",
+    "website": "https://example.com/restaurant-1",
+}
+"""Identifying values of a restaurant page, replaced by these."""
 LISTED = ".js-rstlist-info .list-rst"
 """Every listed entry, including promoted ones that have no `data-rst-id`."""
 ITEM_PARTS = tuple(
@@ -106,8 +114,11 @@ def synthesize(raw: str, options: Options) -> str:
         edits.keep.append(title)
         if not normalize_text(title.text()).startswith(restaurant_list.NOT_FOUND_TITLE):
             edits.text[title.mem_id] = GENERIC_TITLE
-    _restaurant_list(tree, options, edits)
-    _locations(tree, edits)
+    if tree.css_first(restaurant_page.NAME) is not None:
+        _restaurant_page(tree, options, edits)
+    else:
+        _restaurant_list(tree, options, edits)
+        _locations(tree, edits)
     return _render(tree, edits)
 
 
@@ -172,6 +183,50 @@ def _restaurant_list(tree: LexborHTMLParser, options: Options, edits: Edits) -> 
             text = SHOWN_RANGE.sub(lambda m: f"{m[1]}~{int(m[1]) + len(shown) - 1}", text, count=1)
         edits.keep.append(count)
         edits.text[count.mem_id] = text
+
+
+def _restaurant_page(tree: LexborHTMLParser, options: Options, edits: Edits) -> None:
+    """Keep the info rows the parser reads, with generated names, address, phone and notes."""
+    rng = random.Random(options.seed)  # noqa: S311 - fixture values, not security
+    for name in tree.css(restaurant_page.NAME):
+        edits.keep.append(name)
+        edits.text[name.mem_id] = options.name.format(n=1)
+    for row in tree.css(restaurant_page.TABLE_ROWS):
+        field, cell, label = restaurant_page.field_of(row), row.css_first("td"), row.css_first("th")
+        if field is None or cell is None or label is None:
+            continue
+        edits.keep.extend((row, label, cell))
+        if field == "budget":
+            edits.keep.extend(cell.css(restaurant_page.BUDGET_ITEM))  # categorical, as listed
+            continue
+        _page_row(field, cell, rng, edits)
+
+
+def _page_row(field: str, cell: LexborNode, rng: random.Random, edits: Edits) -> None:
+    """Replace a kept info row's value: identifying values are generated, notes shortened."""
+    read = restaurant_page.read_cell(field, cell) or {}
+    if field in {"address", "phone"}:
+        target = cell.css_first(
+            restaurant_page.ADDRESS if field == "address" else restaurant_page.TELEPHONE
+        )
+        if target is not None:
+            edits.keep.append(target)
+        node = (target or cell).mem_id
+        edits.text[node] = PAGE_VALUES[field]
+    elif field == "opening_hours":
+        closed = read.get("closed_days", "")
+        lines = [*read.get("opening_hours", "").split("\n")]
+        if closed:
+            kept = closed if CLOSED_DAYS.fullmatch(closed) else "不定休"
+            lines += ["■ 定休日", kept]
+        edits.text[cell.mem_id] = "\n".join(lines)
+    elif field in PAGE_VALUES:
+        edits.text[cell.mem_id] = PAGE_VALUES[field]
+    elif field == "seats":
+        edits.text[cell.mem_id] = f"{rng.randint(4, 80)}席"
+    elif field != "payment_methods":  # payment brands are categorical: kept as shown
+        first, *notes = read.get(field, "").split("\n")
+        edits.text[cell.mem_id] = "\n".join([first, "備考"] if notes else [first])
 
 
 def _restaurant(

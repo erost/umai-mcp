@@ -37,6 +37,7 @@ from umai_mcp.tabelog.models import (
 )
 from umai_mcp.tabelog.paths import parse_location_path
 from umai_mcp.tabelog.resolver import REDIRECT_PATH, SUGGEST_PATH, LocationResolver
+from umai_mcp.tabelog.restaurants import RestaurantMemory
 from umai_mcp.tabelog.search import (
     SearchOutcome,
     list_page_path,
@@ -898,3 +899,39 @@ def test_outcome_status_must_follow_the_criteria(status: SearchStatus) -> None:
     else:
         with pytest.raises(ValidationError, match="contradicts the criteria"):
             SearchOutcome.model_validate(fields)
+
+
+# --- run_search: the restaurants it keeps -----------------------------------------
+
+
+@pytest.mark.anyio
+async def test_a_search_keeps_its_restaurants_without_fetching_them() -> None:
+    site = Pages(tokyo())
+    memory = RestaurantMemory(100)
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        await run_search(
+            client, catalogue, resolver, where(**UENO_CODES), genre=Genre.YAKITORI, memory=memory
+        )
+
+    kept = memory.summary("13000001")
+    assert kept is not None
+    assert kept.name == "Restaurant 1"
+    assert site.requests == [UENO_STATION_YAKITORI]  # no restaurant page
+
+
+@pytest.mark.anyio
+async def test_a_failed_search_keeps_nothing() -> None:
+    site = Pages({})
+    memory = RestaurantMemory(100)
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        with pytest.raises(NotFoundError):
+            await run_search(
+                client,
+                catalogue,
+                resolver,
+                where(**UENO_CODES),
+                genre=Genre.YAKITORI,
+                memory=memory,
+            )
+
+    assert memory.summary("13000001") is None

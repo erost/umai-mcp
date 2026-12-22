@@ -47,6 +47,10 @@ class NotFoundError(TabelogError):
         super().__init__(path, message)
 
 
+class RestaurantNotFoundError(TabelogError):
+    """tabelog.com has no restaurant with this id, or its page is gone."""
+
+
 class AmbiguousLocationError(TabelogError):
     """Several places match a location name. `path` describes the name."""
 

@@ -22,6 +22,7 @@ def test_defaults() -> None:
     assert settings.cache_ttl == 600.0
     assert settings.data_dir is None
     assert settings.catalogue_max_age == 2_592_000.0
+    assert settings.restaurant_cache_ttl == 43_200.0
 
 
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -57,6 +58,7 @@ def test_old_prefix_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
         ("UMAI_MCP_SOLVER_TIMEOUT", "0"),
         ("UMAI_MCP_SOLVER_MODE", "always"),
         ("UMAI_MCP_CATALOGUE_MAX_AGE", "-1"),
+        ("UMAI_MCP_RESTAURANT_CACHE_TTL", "-1"),
     ],
 )
 def test_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -103,3 +105,9 @@ def test_the_fetch_budget_is_no_longer_read(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("UMAI_MCP_CATALOGUE_FETCH_BUDGET", "-1")  # was invalid; now ignored
 
     assert "catalogue_fetch_budget" not in Settings().model_dump()
+
+
+def test_restaurant_cache_ttl_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UMAI_MCP_RESTAURANT_CACHE_TTL", "0")
+
+    assert Settings().restaurant_cache_ttl == 0

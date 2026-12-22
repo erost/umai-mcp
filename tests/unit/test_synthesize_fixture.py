@@ -5,6 +5,7 @@ from synthesize_fixture import Options, synthesize
 from umai_mcp.tabelog.models import Location, Page, Place, SearchResults
 from umai_mcp.tabelog.parsers.breadcrumb import read_breadcrumb
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
+from umai_mcp.tabelog.parsers.restaurant_page import parse_restaurant_page
 
 
 def item(rst_id: str, name: str, area: str = "人形町駅 250m / ピザ", rating: str = "3.61") -> str:
@@ -267,3 +268,55 @@ def test_unknown_own_location_gets_a_generic_name() -> None:
     )
 
     assert "現在地" in synthesize(raw, Options())
+
+
+REAL_PAGE = (
+    "<html><head><title>本物の店 - 恵比寿/フレンチ | 食べログ</title></head><body>"
+    '<h2 class="display-name">本物の店</h2><div class="rstinfo-table">'
+    '<table class="rstinfo-table__table">'
+    "<tr><th>店名</th><td>本物の店 (Real Shop)</td></tr>"
+    "<tr><th>予約・<br>お問い合わせ</th><td>"
+    '<strong class="rstinfo-table__tel-num">03-9999-8888</strong></td></tr>'
+    '<tr><th>住所</th><td><p class="rstinfo-table__address"><a>東京都</a>架空区山田9-9-9</p>'
+    '<img src="https://maps.example/key=SECRET"></td></tr>'
+    "<tr><th>交通手段</th><td>架空駅から777m</td></tr>"
+    "<tr><th>営業時間</th><td>月〜金<br>17:30 - 22:00<br>■ 定休日<br>"
+    "不定休（本物ビルに準ずる）</td></tr>"
+    '<tr><th>予算</th><td><p class="rstinfo-table__budget-item">'
+    '<i class="c-rating-v3__time--dinner"></i><em>￥5,000～</em></p></td></tr>'
+    "<tr><th>席数</th><td>15席</td></tr>"
+    "<tr><th>個室</th><td>有<p>本物の個室の説明</p></td></tr>"
+    "<tr><th>ホームページ</th><td>https://real-shop.example/</td></tr>"
+    "<tr><th>受賞・選出歴</th><td>本物の賞</td></tr>"
+    "</table></div></body></html>"
+)
+
+
+def test_restaurant_page_keeps_what_the_parser_reads_with_generated_values() -> None:
+    fixture = synthesize(REAL_PAGE, Options())
+    for real in ("本物", "Real Shop", "9999-8888", "山田", "架空", "SECRET", "real-shop", "受賞"):
+        assert real not in fixture
+    parsed = parse_restaurant_page(
+        Page(path="/tokyo/A1303/A130302/13000001/", url="u", html=fixture, fetched_via="solver")
+    )
+    details = parsed.details
+    assert parsed.name == "Restaurant 1"
+    assert details.phone == "03-0000-0000"
+    assert details.address == "東京都テスト区1-2-3 テストビル"
+    assert details.access is not None
+    assert "架空" not in details.access
+    assert details.opening_hours == "月〜金\n17:30 - 22:00"
+    assert details.closed_days == "不定休"
+    assert details.budget == "Dinner: ¥5,000~"
+    assert details.private_rooms == "有\n備考"
+    assert details.website == "https://example.com/restaurant-1"
+    assert details.seats is not None
+    assert details.seats.endswith("席")
+
+
+def test_restaurant_page_keeps_short_closing_days_and_the_name_format() -> None:
+    page = REAL_PAGE.replace("不定休（本物ビルに準ずる）", "月・火")
+    fixture = synthesize(page, Options(name="Shop {n}"))
+    parsed = parse_restaurant_page(Page(path="/p/", url="u", html=fixture, fetched_via="solver"))
+    assert parsed.name == "Shop 1"
+    assert parsed.details.closed_days == "月・火"

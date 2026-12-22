@@ -418,6 +418,38 @@ class RestaurantSummary(BaseModel):
     """Badges such as `うどん EAST 百名店 2024 選出店`."""
 
 
+class RestaurantDetails(BaseModel):
+    """What a restaurant's 店舗情報 table shows, as the page's text. Absent values are `None`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    address: str | None = None
+    opening_hours: str | None = None
+    """Kept as shown, with its line breaks: not split into days."""
+    closed_days: str | None = None
+    budget: str | None = None
+    phone: str | None = None
+    reservations: str | None = None
+    access: str | None = None
+    seats: str | None = None
+    private_rooms: str | None = None
+    smoking: str | None = None
+    payment_methods: str | None = None
+    service_charge: str | None = None
+    parking: str | None = None
+    website: str | None = None
+    opened: str | None = None
+
+
+class RestaurantPage(BaseModel):
+    """A restaurant page as read: its name, and its details."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    details: RestaurantDetails
+
+
 class SearchResults(BaseModel):
     """The first page of a restaurant search."""
 
