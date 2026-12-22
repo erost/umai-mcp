@@ -6,7 +6,7 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 > Not affiliated with, endorsed by or sponsored by Kakaku.com, Inc. or Tabelog.
 > 食べログ and Tabelog are trademarks of Kakaku.com, Inc.
 
-> Early stage: two tools so far, a restaurant search and a location lookup.
+> Early stage: three tools so far, a restaurant search, a location lookup and a restaurant's details.
 
 ## Tools
 
@@ -20,6 +20,29 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 - **`find_locations`**: looks one place up by its Japanese name, or lists the areas of a
   prefecture, the sub-areas of an area or the stations of a sub-area (see
   [Finding locations](#finding-locations)).
+- **`get_restaurant_details`**: one restaurant's details, by the `id` or the URL a search returned
+  (see [Restaurant details](#restaurant-details)).
+
+### Restaurant details
+
+`get_restaurant_details` takes `restaurant`: an id such as `13000001`, or the restaurant's
+`https://tabelog.com/…` page URL. The reply has `status`, `id`, `url`, `name` and:
+
+- `status: "complete"`: `details`, read from the restaurant's page: `address`, `opening_hours`,
+  `closed_days`, `budget`, `phone`, `reservations` and `access`, and, when the page shows them,
+  `seats`, `private_rooms`, `smoking`, `payment_methods`, `service_charge`, `parking`, `website` and
+  `opened`. Each value is the page's text with its line breaks (opening hours are not split into
+  days); what the page doesn't show is left out.
+- `status: "partial"`: only `summary`, the restaurant as a recent search listed it. The full
+  details could not be retrieved.
+
+`summary` is also there on a complete reply when a recent search listed the restaurant. Errors
+(see [Errors](#errors)): `restaurant_not_found` for an id or page tabelog.com doesn't have, and
+`invalid_query` (with `fields: ["restaurant"]`) for a value that is neither an id nor a restaurant
+URL.
+
+What the server learns is kept in memory only, for `UMAI_MCP_RESTAURANT_CACHE_TTL` (12 hours by
+default): the restaurants a search listed, up to 1000, and the pages it read.
 
 ### Place names
 
@@ -196,18 +219,19 @@ and `station`.
 
 #### Errors
 
-A search or a location lookup that fails returns an error whose text is a JSON object: an `error` code, plus the
+A search, a location lookup or a restaurant lookup that fails returns an error whose text is a JSON object: an `error` code, plus the
 fields that code defines. There is no prose, and no URLs, status codes or internals (those go
-to the server log as `search.failed` or `locations.failed`):
+to the server log as `search.failed`, `locations.failed` or `restaurant_details.failed`):
 
 | Code | Fields | When |
 |---|---|---|
 | `location_ambiguous` | `alternatives` | several places have that name ([Place names](#place-names)) |
 | `location_not_found` | `alternatives` (maybe `[]`) | no place has that name, or tabelog.com has no such place |
 | `invalid_query` | `fields`: the arguments at fault | an argument is not valid: unknown prefecture, genre, sort or kind; malformed or mismatched codes; a name with codes |
+| `restaurant_not_found` | none | tabelog.com has no restaurant with that id, or no page at that URL |
 | `tabelog_unreachable` | none | tabelog.com can't be reached (network) |
 | `tabelog_unavailable` | none | tabelog.com answers with an error, or something the server can't read |
-| `tabelog_blocked` | none | even the place's own page is challenged, and can't be solved |
+| `tabelog_blocked` | none | even the place's own page is challenged, and can't be solved; for restaurant details, a restaurant no recent search listed, whose page can't be retrieved |
 
 For example:
 
@@ -233,6 +257,7 @@ For example:
 | `UMAI_MCP_SOLVER_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
 | `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
+| `UMAI_MCP_RESTAURANT_CACHE_TTL` | `43200` | Seconds the restaurants a search listed, and the pages read for their details, are kept in memory; `0` keeps nothing |
 | `UMAI_MCP_DATA_DIR` | unset (`/data` in the image) | Directory for the location catalogue, kept across restarts; unset keeps it in memory |
 | `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location list, or a name's suggestions, stays current before it is fetched again |
 

@@ -94,6 +94,7 @@ def register(server: MCPServer[AppContext]) -> None:
                 where,
                 genre=criteria.genre,
                 sort=criteria.sort,
+                memory=app.restaurants,
             )
         except TabelogError as error:
             return failure(error, "search.failed", ARGUMENTS)

@@ -42,14 +42,16 @@ src/umai_mcp/
   app.py        AppContext: what the lifespan shares with tools (client, catalogue, resolver)
   server.py     builds the MCPServer, registers tools
   tools/        MCP tool adapters (thin)
-    errors.py     typed JSON error results, shared by both tools
+    errors.py     typed JSON error results, shared by the tools
     search.py     search_restaurants
     locations.py  find_locations
+    restaurant_details.py  get_restaurant_details
   tabelog/
     client.py   the only module that does network I/O (TabelogClient)
     errors.py   typed errors (TabelogError and subclasses): fetch, query, parse
     models.py   pydantic domain models (Page, SearchQuery, Location, SearchResults, ...)
     search.py   restaurant search: query -> list path -> results, with the catalogue (run_search)
+    restaurants.py      one restaurant by id: ref parsing, the id's redirect, RestaurantMemory, get_restaurant
     catalogue.py        LocationCatalogue: learns, keeps and lists locations (JSON lists via the client)
     locations_api.py    the JSON location lists: which one a level needs, and readers (no I/O)
     resolver.py         LocationResolver: exact names through suggestions and redirects
@@ -59,6 +61,7 @@ src/umai_mcp/
     parsers/    pure functions: HTML -> models, no I/O
       restaurant_list.py   list page (`…/rstLst/…`) -> SearchResults
       breadcrumb.py        the location breadcrumb, read by restaurant_list
+      restaurant_page.py   restaurant page (`/<prefecture>/<area>/<sub-area>/<id>/`) -> RestaurantPage
 tests/
   unit/         fast, offline (the default run)
   fixtures/html synthetic pages (real structure, generated values)
