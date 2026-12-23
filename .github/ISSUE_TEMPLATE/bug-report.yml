@@ -1,0 +1,73 @@
+name: Bug or problem report
+description: Report a bug, an unexpected result or any problem that is not a proposed spec change.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this for things that are broken, surprising or unclear.
+        To propose new or changed behaviour, use the **Spec change** form instead.
+        Do not paste real tabelog.com pages or other private data.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the problem and what you expected instead.
+      placeholder: |
+        e.g. A search for tonkatsu at a station lists 15 restaurants, but the page says "1~5 件を表示".
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The tool call (name and arguments) or the steps that lead to it.
+      placeholder: |
+        1. Call `search_restaurants` with `{"station": "...", "genre": "..."}`
+        2. Look at `restaurants`
+    validations:
+      required: false
+
+  - type: textarea
+    id: result
+    attributes:
+      label: Result or error
+      description: The reply, error or log lines (stderr). Remove anything private.
+      render: text
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - search_restaurants
+        - find_locations
+        - get_restaurant_details
+        - Access to tabelog.com (blocked pages, pacing, cache)
+        - Configuration or Docker image
+        - Documentation
+        - Other or not sure
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release tag or image tag, or the commit if you run from source.
+      placeholder: e.g. 0.3.0
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Ideas about the cause, workarounds, related issues.
+    validations:
+      required: false
