@@ -26,7 +26,6 @@ from umai_mcp.tabelog.errors import (
     NotFoundError,
 )
 from umai_mcp.tabelog.models import (
-    DEFAULT_RADIUS,
     CriteriaComparison,
     Genre,
     Location,
@@ -163,14 +162,17 @@ def parse_page(value: object, max_page: int) -> int:
 
 
 def parse_radius(value: object) -> Radius | None:
-    """Return the radius for metres, `None` for the default 800, or raise `InvalidQueryError`."""
-    if value is None or value == DEFAULT_RADIUS:
+    """Return the radius for metres (`None` for none), or raise `InvalidQueryError`.
+
+    800 is a valid distance: it is the site's default, so a query holds no radius for it.
+    """
+    if value is None:
         return None
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     if isinstance(value, int) and not isinstance(value, bool) and value in set(Radius):
         return Radius(value)
-    allowed = ", ".join(str(m) for m in (*sorted(Radius), DEFAULT_RADIUS))
+    allowed = ", ".join(str(m) for m in sorted(Radius))
     msg = f"radius must be one of {allowed} metres"
     raise InvalidQueryError(repr(value), msg, fields=("radius",))
 
@@ -192,7 +194,7 @@ def list_page_path(query: SearchQuery) -> str:
     if query.page > 1:
         path += f"{query.page}/"
     params = SORT_PARAMS[query.sort]
-    if query.radius is not None:
+    if query.radius is not None and query.radius.code is not None:
         params = (*params, ("LstRange", query.radius.code))
     return f"{path}?{urlencode(params)}" if params else path
 

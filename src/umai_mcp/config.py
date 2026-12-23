@@ -78,8 +78,11 @@ class Settings(BaseSettings):
     `0` keeps nothing: `get_restaurant_details` then never answers from a search.
     """
 
-    search_max_page: int = Field(default=SEARCH_MAX_PAGE, ge=1)
-    """The highest page of results a search may ask for (tabelog.com serves 60)."""
+    search_max_page: int = Field(default=SEARCH_MAX_PAGE, ge=1, le=SEARCH_MAX_PAGE)
+    """The highest page of results a search may ask for: 60, which is all tabelog.com serves.
+
+    It can be lowered, not raised: a page past 60 is an error page on the site.
+    """
 
     data_dir: Path | None = None
     """Directory for data kept across restarts (the location catalogue).

@@ -653,7 +653,12 @@ async def test_search_restaurants_radius_800_is_the_plain_search() -> None:
         ({"page": 0}, ["page"]),
         ({"page": 61}, ["page"]),
         ({"page": 1.5}, ["page"]),
+        ({"page": True}, ["page"]),
+        ({"page": "2"}, ["page"]),
+        ({"page": None}, ["page"]),
         ({"radius": 400}, ["radius"]),
+        ({"radius": "300"}, ["radius"]),
+        ({"radius": True}, ["radius"]),
         ({"radius": 300, "station": None}, ["radius"]),
     ],
 )

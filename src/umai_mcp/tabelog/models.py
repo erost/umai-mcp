@@ -165,19 +165,26 @@ class Sort(StrEnum):
 
 
 class Radius(IntEnum):
-    """How far around a station a search looks, in metres, other than the site's default of 800."""
+    """How far around a station a search looks, in metres: the distances a client may ask for.
+
+    800 m is the site's default and has no code to send: its own links and forms leave
+    `LstRange` empty, and a code it doesn't know (`SA`, `SH`) is ignored and gives the same
+    page (checked 2026-12-23). So `M800` is accepted but sent as nothing, and a `SearchQuery`
+    holds `None` for it, exactly as if no radius had been given.
+    """
 
     M300 = 300
     M500 = 500
+    M800 = 800
     M1000 = 1000
     M3000 = 3000
     M5000 = 5000
     M10000 = 10000
 
     @property
-    def code(self) -> str:
-        """The `LstRange` value tabelog.com's own links send for this distance."""
-        return RADIUS_CODES[self]
+    def code(self) -> str | None:
+        """The `LstRange` value tabelog.com's own links send for this distance; none for 800."""
+        return RADIUS_CODES.get(self)
 
 
 RADIUS_CODES: dict[Radius, str] = {
@@ -188,8 +195,6 @@ RADIUS_CODES: dict[Radius, str] = {
     Radius.M5000: "SD",
     Radius.M10000: "SE",
 }
-DEFAULT_RADIUS = 800
-"""The site's default radius around a station: sent as nothing."""
 
 
 type AreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{4}$")]
@@ -216,7 +221,7 @@ class SearchCriteria(BaseModel):
     genre: Genre | None = None
     sort: Sort = Sort.STANDARD
     radius: Radius | None = None
-    """Around a station; `None` is the site's default of 800 m."""
+    """Around a station; `None` is the site's default of 800 m (see `Radius`)."""
 
 
 class CriteriaComparison(BaseModel):
@@ -319,7 +324,7 @@ class SearchQuery(BaseModel):
     page: int = Field(default=1, ge=1)
     """Which page of results: 20 restaurants each."""
     radius: Radius | None = None
-    """Around a station only; `None` is the site's default of 800 m."""
+    """Around a station only. `None` is the site's default of 800 m, and so is `Radius.M800`."""
 
     @model_validator(mode="after")
     def _codes_match_the_prefecture(self) -> Self:
@@ -329,6 +334,8 @@ class SearchQuery(BaseModel):
     @field_validator("radius")
     @classmethod
     def _radius_needs_a_station(cls, radius: Radius | None, info: ValidationInfo) -> Radius | None:
+        if radius is Radius.M800:
+            return None  # the default sends nothing: the same query as no radius
         if radius is not None and info.data.get("station") is None:
             msg = "a radius is around a station"
             raise ValueError(msg)

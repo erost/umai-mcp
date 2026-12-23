@@ -1026,7 +1026,13 @@ def test_parse_page_rejects_what_is_not_a_page(value: object) -> None:
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, None), (800, None), (800.0, None), (300, Radius.M300), (10_000, Radius.M10000)],
+    [
+        (None, None),
+        (800, Radius.M800),
+        (800.0, Radius.M800),
+        (300, Radius.M300),
+        (10_000, Radius.M10000),
+    ],
 )
 def test_parse_radius(value: object, expected: Radius | None) -> None:
     assert parse_radius(value) is expected

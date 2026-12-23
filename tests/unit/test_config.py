@@ -120,8 +120,8 @@ def test_search_max_page_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings().search_max_page == 10
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "1.5"])
-def test_search_max_page_must_be_a_whole_number_from_1(
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "61"])
+def test_search_max_page_must_be_a_whole_number_from_1_to_60(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     monkeypatch.setenv("UMAI_MCP_SEARCH_MAX_PAGE", value)

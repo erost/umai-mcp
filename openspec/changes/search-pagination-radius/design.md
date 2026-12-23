@@ -29,7 +29,7 @@ Measured 2026-12-23 with a solver (task 1.1): `/tokyo/rstLst/60/` (of 139,871 re
 
 ### D1. `page` and `radius` are part of the query
 
-`SearchQuery` gains `page: int = 1` and `radius: Radius | None = None`. `Radius` is an enum of the six non-default distances, each with its `LstRange` code. The tool argument is the number of metres, validated against the seven values in the tool (as `one_of` does for strings); 800 is accepted and normalised to none, so a client that always sends a radius gets the plain search. A radius without a `station` fails in the query's validator with `fields=("radius",)`, before any request. A page outside `1..max_page` fails the same way with `("page",)`; `max_page` comes from `Settings.search_max_page` and is passed to the query validation by the caller.
+`SearchQuery` gains `page: int = 1` and `radius: Radius | None = None`. `Radius` is the enum of the seven distances a client may ask for, each with its `LstRange` code except 800 m, the site's default, which has none: the site's own links and forms leave `LstRange` empty, and a code it doesn't know (`SA`, `SH`, empty) is ignored and gives the same page as none (checked 2026-12-23), so there is nothing to send for it. The enum is the one list of values: the tool publishes it as the argument's enum and checks the raw value itself (typed `object`, so the SDK doesn't coerce `true` or `"300"`). `SearchQuery` turns 800 into no radius, so a client that always sends a radius gets the plain search, and 800 on a search with no station is not an error. A radius without a `station` fails in the query's validator with `fields=("radius",)`, before any request. A page outside `1..max_page` fails the same way with `("page",)`; `max_page` comes from `Settings.search_max_page` and is passed to the query validation by the caller.
 
 ### D2. Path and query string
 
@@ -47,7 +47,7 @@ Alternative: return page 1's top page as `partial` with `page: 1`. Rejected: the
 
 ### D5. Pages that do not exist
 
-For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists no restaurants, becomes `InvalidQueryError(fields=("page",))`. `run_search` does not evict the location in that case: a missing page says nothing about the location, which page 1 or an earlier call showed to exist. Beyond the last page tabelog.com serves a list with no restaurants (HTTP 200, total 0), which the parser reads as such, so it is an invalid `page`; the check is `results.total == 0` for a page above 1. A page above the limit is the generic error page, which the parser rejects: the default maximum page keeps it from being requested, and an operator who raises the maximum past 60 gets `tabelog_unavailable` for it.
+For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists no restaurants, becomes `InvalidQueryError(fields=("page",))`. `run_search` does not evict the location in that case: a missing page says nothing about the location, which page 1 or an earlier call showed to exist. Beyond the last page tabelog.com serves a list with no restaurants (HTTP 200, total 0), which the parser reads as such, so it is an invalid `page`; the check is `results.total == 0` for a page above 1. A page above the limit is the generic error page, which the parser rejects: the default maximum page keeps it from being requested, and the setting cannot be raised past 60, so that error page is never requested.
 
 ### D6. `page` and `last_page` in the result
 
@@ -57,7 +57,7 @@ For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists
 
 The page size is tabelog.com's, not ours: the only thing configured here is how far a client may page.
 
-`Settings.search_max_page` (`UMAI_MCP_SEARCH_MAX_PAGE`, an integer of at least 1) defaults to 60, tabelog.com's own limit on page numbers (measured, see Context). It protects the client from asking tabelog.com for pages it does not serve, and lets an operator lower it. The issue asked for no cap of our own beyond tabelog.com's.
+`Settings.search_max_page` (`UMAI_MCP_SEARCH_MAX_PAGE`, an integer from 1 to 60) defaults to 60, tabelog.com's own limit on page numbers (measured, see Context). It can be lowered but not raised, because a page past 60 is an error page on the site; a value above 60 fails at startup. The issue asked for no cap of our own beyond tabelog.com's.
 
 ### D8. Description
 

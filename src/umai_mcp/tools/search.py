@@ -8,7 +8,7 @@ from pydantic import Field, WithJsonSchema
 
 from umai_mcp.app import AppContext
 from umai_mcp.tabelog.errors import TabelogError
-from umai_mcp.tabelog.models import DEFAULT_RADIUS, Genre, LocationKind, Prefecture, Radius, Sort
+from umai_mcp.tabelog.models import Genre, LocationKind, Prefecture, Radius, Sort
 from umai_mcp.tabelog.search import (
     SearchOutcome,
     parse_location,
@@ -56,16 +56,18 @@ few seconds the first time a place name is looked up.\
 """
 
 PAGE = WithJsonSchema({"type": "integer", "minimum": 1, "default": 1})
-"""Published as an integer from 1; the tool checks it, for an `invalid_query` code."""
+"""Published as an integer from 1. The parameter is typed `object` and checked by the tool, so
+the SDK doesn't coerce `true` or `"2"` to a page and a bad value is an `invalid_query` code."""
 RADIUS = WithJsonSchema(
     {
         "anyOf": [
-            {"type": "integer", "enum": sorted((*Radius, DEFAULT_RADIUS))},
+            {"type": "integer", "enum": sorted(Radius)},
             {"type": "null"},
         ]
     }
 )
-"""The radii in metres, published as an enum while the tool checks them itself."""
+"""The radii in metres, published as an enum while the tool checks them itself (800 is the
+site's default: accepted, and the same search as no radius)."""
 
 ARGUMENTS = {"name": "location"}
 """Query fields whose tool argument has another name."""
@@ -99,10 +101,10 @@ def register(server: MCPServer[AppContext]) -> None:
         ] = None,
         sort: Annotated[str, one_of(Sort), Field(description="Result order")] = Sort.STANDARD.value,
         page: Annotated[
-            int | float, PAGE, Field(description="Page of results, 20 per page; 1 is the first")
+            object, PAGE, Field(description="Page of results, 20 per page; 1 is the first")
         ] = 1,
         radius: Annotated[
-            int | float | None, RADIUS, Field(description="Metres around a station, with station")
+            object, RADIUS, Field(description="Metres around a station, with station")
         ] = None,
     ) -> Annotated[CallToolResult, SearchOutcome]:
         app = ctx.request_context.lifespan_context
