@@ -204,6 +204,17 @@ def parse_budget(value: object, field: str) -> BudgetBand | None:
     raise InvalidQueryError(repr(value), msg, fields=(field,))
 
 
+def check_budget_range(low: BudgetBand | None, high: BudgetBand | None) -> None:
+    """Raise `InvalidQueryError` naming both budgets when the lower is above the upper.
+
+    `run_search` calls it before it resolves a name, so a bad range costs no request.
+    """
+    if low is not None and high is not None and low > high:
+        msg = "budget_min is above budget_max"
+        given = f"{low.value}..{high.value}"
+        raise InvalidQueryError(given, msg, fields=("budget_min", "budget_max"))
+
+
 def top_page_path(query: SearchQuery) -> str:
     """Return the location's top page, e.g. `/tokyo/A1303/`: never a query string."""
     return "/" + "/".join((query.prefecture.value, *query.path_codes())) + "/"
@@ -355,6 +366,7 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
     "not found" answer removes it. The restaurants of a successful search are kept in
     `memory`, when given, for `get_restaurant_details`.
     """
+    check_budget_range(budget_min, budget_max)
     if where.name is not None:
         where = await _resolve(resolver, where)
     codes = where.model_dump(include={"area", "sub_area", "station", "city", "town"})

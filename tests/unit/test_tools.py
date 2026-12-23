@@ -781,3 +781,21 @@ async def test_search_restaurants_rejects_a_bad_meal_or_budget(
 
     assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": fields}
     assert requests == []
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_a_budget_the_wrong_way_round_sends_no_request_for_a_name() -> (
+    None
+):
+    requests: list[str] = []
+    result = await call(
+        "search_restaurants",
+        {"prefecture": "tokyo", "location": "上野駅", "budget_min": 5000, "budget_max": 3000},
+        requests,
+    )
+
+    assert json.loads(error_text(result)) == {
+        "error": "invalid_query",
+        "fields": ["budget_min", "budget_max"],
+    }
+    assert requests == []

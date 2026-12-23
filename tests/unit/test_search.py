@@ -1362,3 +1362,21 @@ async def test_a_budget_the_wrong_way_round_fails_before_any_request() -> None:
 
     assert caught.value.fields == ("budget_min", "budget_max")
     assert site.requests == []
+
+
+@pytest.mark.anyio
+async def test_a_budget_the_wrong_way_round_fails_before_a_name_is_looked_up() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue, resolver):
+        with pytest.raises(InvalidQueryError) as caught:
+            await run_search(
+                client,
+                catalogue,
+                resolver,
+                where(name="上野駅"),
+                budget_min=BudgetBand.Y5000,
+                budget_max=BudgetBand.Y3000,
+            )
+
+    assert caught.value.fields == ("budget_min", "budget_max")
+    assert site.requests == []
