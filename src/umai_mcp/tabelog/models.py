@@ -1,9 +1,18 @@
 """Pydantic domain models for Tabelog data (restaurants, reviews, ...)."""
 
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from typing import Annotated, Literal, Protocol, Self
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, computed_field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 type FetchedVia = Literal["direct", "solver"]
 
@@ -155,6 +164,34 @@ class Sort(StrEnum):
     NEW_OPEN = "new_open"
 
 
+class Radius(IntEnum):
+    """How far around a station a search looks, in metres, other than the site's default of 800."""
+
+    M300 = 300
+    M500 = 500
+    M1000 = 1000
+    M3000 = 3000
+    M5000 = 5000
+    M10000 = 10000
+
+    @property
+    def code(self) -> str:
+        """The `LstRange` value tabelog.com's own links send for this distance."""
+        return RADIUS_CODES[self]
+
+
+RADIUS_CODES: dict[Radius, str] = {
+    Radius.M300: "SF",
+    Radius.M500: "SG",
+    Radius.M1000: "SB",
+    Radius.M3000: "SC",
+    Radius.M5000: "SD",
+    Radius.M10000: "SE",
+}
+DEFAULT_RADIUS = 800
+"""The site's default radius around a station: sent as nothing."""
+
+
 type AreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{4}$")]
 type SubAreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{6}$")]
 type StationCode = Annotated[str, StringConstraints(pattern=r"^R\d{1,6}$")]
@@ -172,12 +209,14 @@ class SearchStatus(StrEnum):
 
 
 class SearchCriteria(BaseModel):
-    """The genre and sort order a search asked for, or a fetched page reflects."""
+    """The genre, sort order and radius a search asked for, or a fetched page reflects."""
 
     model_config = ConfigDict(frozen=True)
 
     genre: Genre | None = None
     sort: Sort = Sort.STANDARD
+    radius: Radius | None = None
+    """Around a station; `None` is the site's default of 800 m."""
 
 
 class CriteriaComparison(BaseModel):
@@ -277,11 +316,23 @@ class SearchQuery(BaseModel):
     """A town under `city`, e.g. `C36655`."""
     genre: Genre | None = None
     sort: Sort = Sort.STANDARD
+    page: int = Field(default=1, ge=1)
+    """Which page of results: 20 restaurants each."""
+    radius: Radius | None = None
+    """Around a station only; `None` is the site's default of 800 m."""
 
     @model_validator(mode="after")
     def _codes_match_the_prefecture(self) -> Self:
         _check_location_codes(self)
         return self
+
+    @field_validator("radius")
+    @classmethod
+    def _radius_needs_a_station(cls, radius: Radius | None, info: ValidationInfo) -> Radius | None:
+        if radius is not None and info.data.get("station") is None:
+            msg = "a radius is around a station"
+            raise ValueError(msg)
+        return radius
 
     def path_codes(self) -> tuple[str, ...]:
         """Return every location code of the path below the prefecture, from the top down."""

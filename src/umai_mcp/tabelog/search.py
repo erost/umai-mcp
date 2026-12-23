@@ -8,6 +8,7 @@ solver can get past the challenge (`search-without-solver` design D1, D2).
 confirmations (`add-location-catalogue` design D9).
 """
 
+import math
 from collections.abc import Mapping
 from typing import Self
 from urllib.parse import urlencode
@@ -15,6 +16,7 @@ from urllib.parse import urlencode
 import structlog
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from umai_mcp.config import SEARCH_MAX_PAGE
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import (
@@ -24,10 +26,12 @@ from umai_mcp.tabelog.errors import (
     NotFoundError,
 )
 from umai_mcp.tabelog.models import (
+    DEFAULT_RADIUS,
     CriteriaComparison,
     Genre,
     Location,
     LocationInput,
+    Radius,
     RestaurantSummary,
     SearchCriteria,
     SearchQuery,
@@ -35,7 +39,7 @@ from umai_mcp.tabelog.models import (
     SearchStatus,
     Sort,
 )
-from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
+from umai_mcp.tabelog.parsers.restaurant_list import PAGE_SIZE, parse_restaurant_list
 from umai_mcp.tabelog.resolver import LocationResolver
 from umai_mcp.tabelog.restaurants import RestaurantMemory
 
@@ -67,11 +71,15 @@ class SearchOutcome(BaseModel):
     total: int
     """How many restaurants match in all, across every page."""
     restaurants: tuple[RestaurantSummary, ...]
-    """The restaurants on the first page, in page order."""
+    """The restaurants on the requested page, in page order."""
+    page: int
+    """The page these restaurants are on."""
+    last_page: int
+    """The highest page a search with these criteria can ask for."""
     status: SearchStatus
     """`complete` when the results reflect every requested criterion, `partial` otherwise."""
     criteria: CriteriaComparison
-    """The genre and sort asked for, and those the results reflect."""
+    """The genre, sort and radius asked for, and those the results reflect."""
 
     @model_validator(mode="after")
     def _status_follows_the_criteria(self) -> Self:
@@ -114,7 +122,7 @@ def _validate[M: BaseModel](model: type[M], fields: Mapping[str, object], what: 
         raise InvalidQueryError(description, message, _faulty(error, fields)) from error
 
 
-NOT_LOCATION = frozenset({"prefecture", "genre", "sort"})
+NOT_LOCATION = frozenset({"prefecture", "genre", "sort", "page", "radius"})
 """Fields no rule between location fields blames."""
 
 
@@ -144,39 +152,84 @@ def _reason(error: ValidationError) -> str:
     return f"{where}: {reason}" if where else reason
 
 
+def parse_page(value: object, max_page: int) -> int:
+    """Return a page number from 1 up to `max_page`, or raise `InvalidQueryError` naming `page`."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= max_page:
+        return value
+    msg = f"page must be a whole number from 1 to {max_page}"
+    raise InvalidQueryError(repr(value), msg, fields=("page",))
+
+
+def parse_radius(value: object) -> Radius | None:
+    """Return the radius for metres, `None` for the default 800, or raise `InvalidQueryError`."""
+    if value is None or value == DEFAULT_RADIUS:
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and value in set(Radius):
+        return Radius(value)
+    allowed = ", ".join(str(m) for m in (*sorted(Radius), DEFAULT_RADIUS))
+    msg = f"radius must be one of {allowed} metres"
+    raise InvalidQueryError(repr(value), msg, fields=("radius",))
+
+
 def top_page_path(query: SearchQuery) -> str:
     """Return the location's top page, e.g. `/tokyo/A1303/`: never a query string."""
     return "/" + "/".join((query.prefecture.value, *query.path_codes())) + "/"
 
 
 def list_page_path(query: SearchQuery) -> str:
-    """Return the list path the site itself links to, e.g. `/tokyo/A1302/rstLst/udon/`."""
+    """Return the list path the site itself links to.
+
+    E.g. `/tokyo/A1302/rstLst/udon/`, or `/tokyo/A1302/rstLst/udon/2/?Srt=D…` with a page and
+    a sort: the page segment comes after the genre, then the sort parameters, then the radius.
+    """
     path = top_page_path(query) + "rstLst/"
     if query.genre is not None:
         path += f"{query.genre.value}/"
+    if query.page > 1:
+        path += f"{query.page}/"
     params = SORT_PARAMS[query.sort]
+    if query.radius is not None:
+        params = (*params, ("LstRange", query.radius.code))
     return f"{path}?{urlencode(params)}" if params else path
 
 
 def needs_list_page(query: SearchQuery) -> bool:
-    """Whether the query has a genre or a sort the top page can't apply."""
-    return query.genre is not None or query.sort is not Sort.STANDARD
+    """Whether the query has a genre, sort, radius or page the top page can't apply."""
+    return (
+        query.genre is not None
+        or query.sort is not Sort.STANDARD
+        or query.radius is not None
+        or query.page > 1
+    )
 
 
 def requested_criteria(query: SearchQuery) -> SearchCriteria:
-    """Return the genre and sort the query asks for."""
-    return SearchCriteria(genre=query.genre, sort=query.sort)
+    """Return the genre, sort and radius the query asks for."""
+    return SearchCriteria(genre=query.genre, sort=query.sort, radius=query.radius)
+
+
+def last_page(total: int, max_page: int) -> int:
+    """Return the highest page that holds restaurants, at least 1 and at most `max_page`."""
+    return max(1, min(math.ceil(total / PAGE_SIZE), max_page))
 
 
 async def search_restaurants(client: TabelogClient, query: SearchQuery) -> SearchPage:
-    """Fetch the first page of a search and read its restaurants (design D1, D2).
+    """Fetch one page of a search and read its restaurants (design D1, D2).
 
-    No genre and the standard sort: the top page. Otherwise the list page when a
-    solver is configured, falling back to the top page only when the list page
-    stays challenged; with no solver, the top page directly. At most two
-    requests, no pagination. Other access errors pass through unchanged; the
+    Page 1 with no genre, radius and the standard sort: the top page. Otherwise
+    the list page when a solver is configured, falling back to the top page only
+    when the list page stays challenged; with no solver, the top page directly.
+    Page 2 and later have no fallback (`search-pagination-radius` D4): a challenged
+    list page fails, and a page that is missing or lists nothing is an invalid
+    `page`. At most two requests. Other access errors pass through unchanged; the
     parser adds `NotFoundError` and `ParseError`.
     """
+    if query.page > 1:
+        return await _next_page(client, query)
     if not needs_list_page(query):
         return await _top_page(client, query)
     if not client.can_solve:
@@ -186,6 +239,18 @@ async def search_restaurants(client: TabelogClient, query: SearchQuery) -> Searc
     except ChallengeBlockedError as error:
         return await _degraded(client, query, error.cause)
     return SearchPage(results=parse_restaurant_list(page), applied=requested_criteria(query))
+
+
+async def _next_page(client: TabelogClient, query: SearchQuery) -> SearchPage:
+    """Fetch page 2 or later of the list; with no solver the challenge fails it as blocked."""
+    missing = InvalidQueryError(list_page_path(query), "no such page of results", fields=("page",))
+    try:
+        results = parse_restaurant_list(await client.fetch_page(list_page_path(query)))
+    except NotFoundError as error:
+        raise missing from error
+    if results.total == 0:
+        raise missing
+    return SearchPage(results=results, applied=requested_criteria(query))
 
 
 async def _top_page(client: TabelogClient, query: SearchQuery) -> SearchPage:
@@ -201,6 +266,7 @@ async def _degraded(client: TabelogClient, query: SearchQuery, cause: ChallengeC
         cause=cause,
         genre=query.genre.value if query.genre is not None else None,
         sort=query.sort.value,
+        radius=query.radius.value if query.radius is not None else None,
     )
     return await _top_page(client, query)
 
@@ -213,6 +279,9 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
     *,
     genre: Genre | None = None,
     sort: Sort = Sort.STANDARD,
+    page: int = 1,
+    radius: Radius | None = None,
+    max_page: int = SEARCH_MAX_PAGE,
     memory: RestaurantMemory | None = None,
 ) -> SearchOutcome:
     """Search restaurants at a location given by codes or by name.
@@ -228,7 +297,16 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
     if where.name is not None:
         where = await _resolve(resolver, where)
     codes = where.model_dump(include={"area", "sub_area", "station", "city", "town"})
-    query = parse_query({"prefecture": where.prefecture, **codes, "genre": genre, "sort": sort})
+    query = parse_query(
+        {
+            "prefecture": where.prefecture,
+            **codes,
+            "genre": genre,
+            "sort": sort,
+            "page": page,
+            "radius": radius,
+        }
+    )
     catalogue.check(query, top_page_path(query))
     try:
         searched = await search_restaurants(client, query)
@@ -246,6 +324,8 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
         location_name=where.name,
         total=results.total,
         restaurants=results.restaurants,
+        page=query.page,
+        last_page=last_page(results.total, max_page),
         status=criteria.status,
         criteria=criteria,
     )

@@ -17,6 +17,7 @@ from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.errors import InvalidQueryError
 from umai_mcp.tabelog.models import Genre, LocationKind, Prefecture, SearchResults, SearchStatus
 from umai_mcp.tabelog.resolver import (
     REDIRECT_PATH,
@@ -169,3 +170,42 @@ async def test_standard_order_search() -> None:
 
     assert results.path == "/tokyo/A1302/rstLst/udon/"
     assert_listed(results)
+
+
+@pytest.mark.skipif(not SOLVER, reason="list pages need a solver")
+async def test_page_2_differs_from_page_1_and_the_last_page_has_a_limit() -> None:
+    async with TabelogClient(Settings.model_validate(ENV)) as client:
+        first = (await search_restaurants(client, parse_query(EBISU_STATION))).results
+        second_query = parse_query({**EBISU_STATION, "page": 2})
+        second = (await search_restaurants(client, second_query)).results
+        last = (
+            await search_restaurants(client, parse_query({"prefecture": "tokyo", "page": 60}))
+        ).results
+
+    assert second.path == f"{EBISU_TOP_PAGE}rstLst/2/"
+    assert second.total == first.total
+    assert {r.id for r in first.restaurants}.isdisjoint(r.id for r in second.restaurants)
+    assert last.restaurants  # page 60 is the last tabelog.com serves
+
+
+@pytest.mark.skipif(not SOLVER, reason="list pages need a solver")
+async def test_a_page_past_the_end_is_an_invalid_page() -> None:
+    async with TabelogClient(Settings.model_validate(ENV)) as client:
+        query = parse_query({**EBISU_STATION, "genre": "ramen", "page": 40})
+        with pytest.raises(InvalidQueryError) as caught:
+            await search_restaurants(client, query)
+
+    assert caught.value.fields == ("page",)
+
+
+@pytest.mark.skipif(not SOLVER, reason="list pages need a solver")
+async def test_a_radius_changes_the_total() -> None:
+    async with TabelogClient(Settings.model_validate(ENV)) as client:
+        usual = await search_restaurants(client, parse_query({**EBISU_STATION, "genre": "ramen"}))
+        near = await search_restaurants(
+            client, parse_query({**EBISU_STATION, "genre": "ramen", "radius": 300})
+        )
+
+    assert near.results.path.endswith("rstLst/ramen/?LstRange=SF")
+    assert near.applied.radius is not None
+    assert 0 < near.results.total < usual.results.total

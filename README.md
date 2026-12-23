@@ -11,7 +11,8 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 ## Tools
 
 - **`search_restaurants`**: restaurants in a prefecture, optionally narrowed to a place and a
-  genre, sorted like the site's own lists; returns the first page (up to 20) and the total.
+  genre, sorted like the site's own lists; returns one page (up to 20) and the total. See
+  [Pages and radius](#pages-and-radius).
   The place is a Japanese name (see [Place names](#place-names)) or codes from
   `find_locations`. Your MCP client translates romaji: "yakitori around Ebisu station" becomes
   `prefecture=tokyo`, `location=恵比寿駅`, `genre=yakitori`, and the server searches
@@ -43,6 +44,20 @@ URL.
 
 What the server learns is kept in memory only, for `UMAI_MCP_RESTAURANT_CACHE_TTL` (12 hours by
 default): the restaurants a search listed, up to 1000, and the pages it read.
+
+### Pages and radius
+
+`search_restaurants` returns 20 restaurants at a time. `page` (1 by default) asks for another: the
+reply says its `page` and the `last_page` there is for these criteria, at most 60 (tabelog.com
+serves 1,200 restaurants per search; `UMAI_MCP_SEARCH_MAX_PAGE` can lower that). One call fetches
+one page, so "more" is another call with the next page. A page that doesn't exist is an
+`invalid_query` with `fields: ["page"]`. Pages after the first need the list page: when it can't be
+retrieved the search fails with `tabelog_blocked` rather than showing page 1 again.
+
+`radius` is the distance around a station in metres: 300, 500, 800 (the site's default), 1000,
+3000, 5000 or 10000. It is only for station searches (`invalid_query` with `fields: ["radius"]`
+otherwise, or for another distance). Like the genre and the sort order, it is a criterion: the
+reply's `criteria` says which radius was asked for and which one the results reflect.
 
 ### Place names
 
@@ -200,13 +215,15 @@ around 恵比寿駅, ranked, with no solver:
 {
   "status": "partial",
   "criteria": {
-    "requested": {"genre": "yakitori", "sort": "ranking"},
-    "applied": {"genre": null, "sort": "standard"}
+    "requested": {"genre": "yakitori", "sort": "ranking", "radius": null},
+    "applied": {"genre": null, "sort": "standard", "radius": null}
   },
   "path": "/tokyo/A1303/A130302/R1528/",
   "location_name": "恵比寿駅",
   "location": {"kind": "station", "code": "R1528", "name": "恵比寿駅", "...": "..."},
   "total": 1500,
+  "page": 1,
+  "last_page": 60,
   "restaurants": [{"id": "13000001", "name": "Restaurant 1", "rating": 3.52, "...": "..."}]
 }
 ```
@@ -227,7 +244,7 @@ to the server log as `search.failed`, `locations.failed` or `restaurant_details.
 |---|---|---|
 | `location_ambiguous` | `alternatives` | several places have that name ([Place names](#place-names)) |
 | `location_not_found` | `alternatives` (maybe `[]`) | no place has that name, or tabelog.com has no such place |
-| `invalid_query` | `fields`: the arguments at fault | an argument is not valid: unknown prefecture, genre, sort or kind; malformed or mismatched codes; a name with codes |
+| `invalid_query` | `fields`: the arguments at fault | an argument is not valid: unknown prefecture, genre, sort or kind; a page that doesn't exist; a radius that isn't one of the distances, or for a search with no station; malformed or mismatched codes; a name with codes |
 | `restaurant_not_found` | none | tabelog.com has no restaurant with that id, or no page at that URL |
 | `tabelog_unreachable` | none | tabelog.com can't be reached (network) |
 | `tabelog_unavailable` | none | tabelog.com answers with an error, or something the server can't read |
@@ -257,6 +274,7 @@ For example:
 | `UMAI_MCP_SOLVER_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
 | `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
+| `UMAI_MCP_SEARCH_MAX_PAGE` | `60` | The highest page a search may ask for; 60 is what tabelog.com serves |
 | `UMAI_MCP_RESTAURANT_CACHE_TTL` | `43200` | Seconds the restaurants a search listed, and the pages read for their details, are kept in memory; `0` keeps nothing |
 | `UMAI_MCP_DATA_DIR` | unset (`/data` in the image) | Directory for the location catalogue, kept across restarts; unset keeps it in memory |
 | `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location list, or a name's suggestions, stays current before it is fetched again |

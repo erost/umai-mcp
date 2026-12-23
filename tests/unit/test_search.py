@@ -30,6 +30,7 @@ from umai_mcp.tabelog.models import (
     LocationKind,
     Place,
     Prefecture,
+    Radius,
     SearchCriteria,
     SearchQuery,
     SearchStatus,
@@ -40,16 +41,20 @@ from umai_mcp.tabelog.resolver import REDIRECT_PATH, SUGGEST_PATH, LocationResol
 from umai_mcp.tabelog.restaurants import RestaurantMemory
 from umai_mcp.tabelog.search import (
     SearchOutcome,
+    last_page,
     list_page_path,
     needs_list_page,
     parse_location,
+    parse_page,
     parse_query,
+    parse_radius,
     run_search,
     search_restaurants,
     top_page_path,
 )
 
-PATHS = [
+STATION = {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "R1157"}
+PATHS: list[tuple[dict[str, object], str]] = [
     ({"prefecture": "tokyo"}, "/tokyo/rstLst/"),
     (
         {"prefecture": "tokyo", "area": "A1302", "sub_area": "A130204"},
@@ -91,11 +96,38 @@ PATHS = [
         },
         "/tokyo/A1311/A131101/R1157/rstLst/yakitori/",
     ),
+    # Pages: the segment follows the genre, before the query string.
+    (
+        {"prefecture": "tokyo", "area": "A1302", "genre": "udon", "page": 2},
+        "/tokyo/A1302/rstLst/udon/2/",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1302", "genre": "udon", "page": 1},
+        "/tokyo/A1302/rstLst/udon/",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1302", "page": 3, "sort": "ranking"},
+        "/tokyo/A1302/rstLst/3/?Srt=D&SrtT=rt&sort_mode=1",
+    ),
+    ({"prefecture": "tokyo", "page": 60}, "/tokyo/rstLst/60/"),
+    # Radius: LstRange after the sort parameters.
+    (
+        {**STATION, "radius": 300},
+        "/tokyo/A1311/A131101/R1157/rstLst/?LstRange=SF",
+    ),
+    (
+        {**STATION, "radius": 1000, "sort": "ranking"},
+        "/tokyo/A1311/A131101/R1157/rstLst/?Srt=D&SrtT=rt&sort_mode=1&LstRange=SB",
+    ),
+    (
+        {**STATION, "radius": 500, "genre": "yakitori", "page": 2},
+        "/tokyo/A1311/A131101/R1157/rstLst/yakitori/2/?LstRange=SG",
+    ),
 ]
 
 
 @pytest.mark.parametrize(("fields", "expected"), PATHS)
-def test_list_page_path(fields: dict[str, str], expected: str) -> None:
+def test_list_page_path(fields: dict[str, object], expected: str) -> None:
     path = list_page_path(parse_query(fields))
 
     assert path == expected
@@ -890,6 +922,8 @@ def test_outcome_status_must_follow_the_criteria(status: SearchStatus) -> None:
         "other_matches": (),
         "total": 0,
         "restaurants": (),
+        "page": 1,
+        "last_page": 1,
         "status": status,
         "criteria": criteria,
     }
@@ -935,3 +969,182 @@ async def test_a_failed_search_keeps_nothing() -> None:
             )
 
     assert memory.summary("13000001") is None
+
+
+# --- pages and the station radius (search-pagination-radius) ----------------------
+
+UENO_LIST = "/tokyo/A1311/A131101/R1157/rstLst/"
+UENO_PAGE_2 = f"{UENO_LIST}2/"
+UENO_300M = f"{UENO_LIST}?LstRange=SF"
+TRAIL: list[tuple[str, str]] = [TOKYO, UENO_AREA, UENO]
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, False),
+        ({"page": 1}, False),
+        ({"page": 2}, True),
+        ({**STATION, "radius": 300}, True),
+    ],
+)
+def test_needs_list_page_for_a_page_or_a_radius(fields: dict[str, object], expected: bool) -> None:  # noqa: FBT001
+    assert needs_list_page(parse_query({"prefecture": "tokyo"} | fields)) is expected
+
+
+@pytest.mark.parametrize(
+    ("fields", "blamed"),
+    [
+        ({"page": 0}, ("page",)),
+        ({"page": 1.5}, ("page",)),
+        ({"radius": 300}, ("radius",)),
+        ({"area": "A1311", "radius": 300}, ("radius",)),
+        (STATION | {"radius": 400}, ("radius",)),
+    ],
+)
+def test_page_and_radius_are_validated_with_their_names(
+    fields: dict[str, object], blamed: tuple[str, ...]
+) -> None:
+    with pytest.raises(InvalidQueryError) as caught:
+        parse_query({"prefecture": "tokyo"} | fields)
+
+    assert caught.value.fields == blamed
+
+
+@pytest.mark.parametrize(("value", "expected"), [(1, 1), (60, 60), (2.0, 2)])
+def test_parse_page(value: object, expected: int) -> None:
+    assert parse_page(value, 60) == expected
+
+
+@pytest.mark.parametrize("value", [0, -1, 61, 1.5, "2", None, True])
+def test_parse_page_rejects_what_is_not_a_page(value: object) -> None:
+    with pytest.raises(InvalidQueryError) as caught:
+        parse_page(value, 60)
+
+    assert caught.value.fields == ("page",)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, None), (800, None), (800.0, None), (300, Radius.M300), (10_000, Radius.M10000)],
+)
+def test_parse_radius(value: object, expected: Radius | None) -> None:
+    assert parse_radius(value) is expected
+
+
+@pytest.mark.parametrize("value", [0, 400, -300, 300.5, "300", True])
+def test_parse_radius_rejects_other_distances(value: object) -> None:
+    with pytest.raises(InvalidQueryError) as caught:
+        parse_radius(value)
+
+    assert caught.value.fields == ("radius",)
+
+
+@pytest.mark.parametrize(
+    ("total", "max_page", "expected"),
+    [(0, 60, 1), (1, 60, 1), (20, 60, 1), (21, 60, 2), (95, 60, 5), (139_000, 60, 60), (95, 3, 3)],
+)
+def test_last_page(total: int, max_page: int, expected: int) -> None:
+    assert last_page(total, max_page) == expected
+
+
+def paged(total: int) -> dict[str, str | httpx2.Response | Exception]:
+    return tokyo() | {UENO_PAGE_2: list_page(TRAIL, "上野駅", total=total)}
+
+
+@pytest.mark.anyio
+async def test_page_2_is_the_list_page_alone() -> None:
+    site = Pages(paged(95))
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        outcome = await run_search(client, catalogue, resolver, where(**UENO_CODES), page=2)
+
+    assert site.requests == [UENO_PAGE_2]
+    assert (outcome.page, outcome.last_page, outcome.total) == (2, 5, 95)
+    assert outcome.status is SearchStatus.COMPLETE
+
+
+@pytest.mark.anyio
+async def test_the_first_page_and_the_last_page_of_a_plain_search() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue, resolver):
+        default = await run_search(client, catalogue, resolver, where(**UENO_CODES))
+        capped = await run_search(client, catalogue, resolver, where(**UENO_CODES), max_page=10)
+        uncapped = await run_search(client, catalogue, resolver, where(**UENO_CODES), max_page=99)
+
+    assert (default.page, default.last_page) == (1, 60)  # 1,676 restaurants: 84 pages, capped
+    assert capped.last_page == 10
+    assert uncapped.last_page == 84
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("solver", [None, failing_solver], ids=["solver-off", "solver-fails"])
+async def test_a_challenged_page_2_fails_and_never_falls_back(
+    solver: Callable[[httpx2.Request], httpx2.Response] | None,
+) -> None:
+    site = Pages(tokyo() | {UENO_PAGE_2: challenge()})
+    async with searching(site, solver) as (client, catalogue, resolver):
+        with pytest.raises(ChallengeBlockedError):
+            await run_search(client, catalogue, resolver, where(**UENO_CODES), page=2)
+
+    assert site.requests == [UENO_PAGE_2]  # not the top page, nothing else
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "answer",
+    [httpx2.Response(404, text=""), list_page(TRAIL, "上野駅", total=0)],
+    ids=["not-found", "no-restaurants"],
+)
+async def test_a_page_that_does_not_exist_is_an_invalid_page_and_keeps_the_location(
+    answer: str | httpx2.Response,
+) -> None:
+    site = Pages(tokyo() | {f"{UENO_LIST}9/": answer})
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        await run_search(client, catalogue, resolver, where(**UENO_CODES))
+        with pytest.raises(InvalidQueryError) as caught:
+            await run_search(client, catalogue, resolver, where(**UENO_CODES), page=9)
+
+        assert catalogue.locate(Prefecture.TOKYO, "R1157") is not None
+
+    assert caught.value.fields == ("page",)
+
+
+@pytest.mark.anyio
+async def test_a_radius_without_a_solver_is_partial_and_uses_the_top_page() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue, resolver):
+        with capture_logs() as logs:
+            outcome = await run_search(
+                client, catalogue, resolver, where(**UENO_CODES), radius=Radius.M300
+            )
+
+    assert site.requests == [UENO_STATION]
+    assert outcome.status is SearchStatus.PARTIAL
+    assert outcome.criteria.requested.radius is Radius.M300
+    assert outcome.criteria.applied.radius is None
+    assert [entry["radius"] for entry in degraded(logs)] == [300]
+
+
+@pytest.mark.anyio
+async def test_a_radius_with_a_solver_is_applied() -> None:
+    site = Pages(tokyo() | {UENO_300M: list_page(TRAIL, "上野駅", total=40)})
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client, catalogue, resolver, where(**UENO_CODES), radius=Radius.M300
+        )
+
+    assert site.requests == [UENO_300M]
+    assert outcome.status is SearchStatus.COMPLETE
+    assert outcome.criteria.applied.radius is Radius.M300
+    assert outcome.model_dump(mode="json")["criteria"]["applied"]["radius"] == 300
+
+
+@pytest.mark.anyio
+async def test_a_radius_for_a_name_that_is_not_a_station_is_an_invalid_query() -> None:
+    site = Pages(tokyo() | CITY_PAGES)
+    async with searching(site) as (client, catalogue, resolver):
+        with pytest.raises(InvalidQueryError) as caught:
+            await run_search(client, catalogue, resolver, where(name="中野区"), radius=Radius.M300)
+
+    assert caught.value.fields == ("radius",)
+    assert "/tokyo/C13114/" not in site.requests

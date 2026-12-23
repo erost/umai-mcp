@@ -56,6 +56,7 @@ def create_server(
                     catalogue=LocationCatalogue.from_settings(client, store, settings),
                     resolver=LocationResolver.from_settings(client, store, settings),
                     restaurants=RestaurantMemory.from_settings(settings),
+                    max_page=settings.search_max_page,
                 )
         finally:
             store.close()
