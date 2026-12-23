@@ -30,7 +30,7 @@ Checked 2026-12-17 (issue #36) and 2026-12-18, one request each, no solver:
 
 ### D1. One argument, an id or a URL
 
-`get_restaurant_details(restaurant: str)`. A value of digits only is an id. A value starting `https://tabelog.com/` whose path matches `/<prefecture>/A\d{4}/A\d{6}/<id>/` (and the shorter forms tabelog uses for cities and towns, as `paths.py` already reads them) gives the id and the path. Anything else fails `invalid_query` with `fields: ["restaurant"]`, before any request. The page path is rebuilt from the parsed parts, never taken from the input, so the client only ever requests a path the tool built (AGENTS.md rule on building paths).
+`get_restaurant_details(restaurant: str)`. A value of digits only is an id. A value starting `https://tabelog.com/` whose path matches `/<prefecture>/A\d{4}/A\d{6}/<id>/` gives the id and the path. Anything else fails `invalid_query` with `fields: ["restaurant"]`, before any request. The page path is rebuilt from the parsed parts, never taken from the input, so the client only ever requests a path the tool built (AGENTS.md rule on building paths).
 
 Alternative: two arguments (`id`, `url`). Rejected: a client has one value from a search result either way, and two arguments need a "not both" rule.
 

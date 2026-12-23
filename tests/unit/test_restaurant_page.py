@@ -90,6 +90,15 @@ def test_a_closing_days_row_is_read_and_a_hours_cell_without_them_has_none() -> 
     assert parsed.details.closed_days == "月曜日"
 
 
+@pytest.mark.parametrize("closed_first", [False, True])
+def test_a_closing_days_row_beats_the_hours_cell_in_either_order(*, closed_first: bool) -> None:
+    hours = row("営業時間", "10:00 - 20:00<br>■ 定休日<br>日曜日")
+    closed = row("定休日", "月曜日")
+    parsed = parse_restaurant_page(rows(*((closed, hours) if closed_first else (hours, closed))))
+    assert parsed.details.opening_hours == "10:00 - 20:00"
+    assert parsed.details.closed_days == "月曜日"
+
+
 def test_rows_shown_as_missing_are_absent() -> None:
     parsed = parse_restaurant_page(
         rows(row("駐車場", "-"), row("個室", ""), row("オープン日", "2020年1月"), row("備考", "x"))
