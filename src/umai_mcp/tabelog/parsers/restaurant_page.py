@@ -72,12 +72,18 @@ def parse_restaurant_page(page: Page) -> RestaurantPage:
     if not name or not rows:
         raise ParseError(page.path, "not a tabelog.com restaurant page (no name or info table)")
     values: dict[str, str] = {}
+    row_closed_days: dict[str, str] = {}
+    seen: set[str] = set()
     for row in rows:
         cell = row.css_first("td")
         field = field_of(row)
-        if field is not None and cell is not None and field not in values:
-            values.update(read_cell(field, cell) or {})
-    return RestaurantPage(name=name, details=RestaurantDetails(**values))
+        if field is None or cell is None or field in seen:
+            continue
+        seen.add(field)
+        read = read_cell(field, cell) or {}
+        (row_closed_days if field == "closed_days" else values).update(read)
+    # A 定休日 row beats the closing days split off the hours cell, whatever the row order.
+    return RestaurantPage(name=name, details=RestaurantDetails(**(values | row_closed_days)))
 
 
 def field_of(row: LexborNode) -> str | None:
