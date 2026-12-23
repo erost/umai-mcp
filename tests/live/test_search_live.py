@@ -209,3 +209,22 @@ async def test_a_radius_changes_the_total() -> None:
     assert near.results.path.endswith("rstLst/ramen/?LstRange=SF")
     assert near.applied.radius is not None
     assert 0 < near.results.total < usual.results.total
+
+
+@pytest.mark.skipif(not SOLVER, reason="list pages need a solver")
+async def test_lunch_and_a_budget_change_the_total() -> None:
+    async with TabelogClient(Settings.model_validate(ENV)) as client:
+        plain = await search_restaurants(client, parse_query(UDON_IN_NIHONBASHI | {"genre": None}))
+        lunch = await search_restaurants(
+            client, parse_query(UDON_IN_NIHONBASHI | {"genre": None, "meal": "lunch"})
+        )
+        cheap = await search_restaurants(
+            client,
+            parse_query(UDON_IN_NIHONBASHI | {"genre": None, "meal": "lunch", "budget_max": 1000}),
+        )
+
+    assert lunch.results.path.endswith("rstLst/lunch/?LstCos=0&LstCosT=0&RdoCosTp=1")
+    assert lunch.applied.meal is not None
+    assert lunch.results.total != plain.results.total
+    # The site's own lunch page is limited to 2,000 yen; a search at lunch is not.
+    assert 0 < cheap.results.total < lunch.results.total

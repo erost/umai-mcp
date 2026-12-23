@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from umai_mcp.tabelog.models import (
+    BudgetBand,
     CriteriaComparison,
     Genre,
     Location,
@@ -252,3 +253,18 @@ def test_every_other_radius_has_its_range_code() -> None:
         5000: "SD",
         10000: "SE",
     }
+
+
+def test_budget_bands_are_numbered_from_1_to_16_in_order() -> None:
+    assert [band.number for band in BudgetBand] == list(range(1, 17))
+    assert [int(band) for band in BudgetBand][:8] == [
+        1000,
+        2000,
+        3000,
+        4000,
+        5000,
+        6000,
+        8000,
+        10000,
+    ]
+    assert BudgetBand.Y100000.number == 16

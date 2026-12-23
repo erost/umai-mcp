@@ -197,6 +197,47 @@ RADIUS_CODES: dict[Radius, str] = {
 }
 
 
+class Meal(StrEnum):
+    """Which meal a search is about; none means the site's general lists (dinner budgets)."""
+
+    LUNCH = "lunch"
+
+
+class BudgetBand(IntEnum):
+    """A budget in yen: one of the 16 bands tabelog.com's budget lists offer."""
+
+    Y1000 = 1000
+    Y2000 = 2000
+    Y3000 = 3000
+    Y4000 = 4000
+    Y5000 = 5000
+    Y6000 = 6000
+    Y8000 = 8000
+    Y10000 = 10000
+    Y15000 = 15000
+    Y20000 = 20000
+    Y30000 = 30000
+    Y40000 = 40000
+    Y50000 = 50000
+    Y60000 = 60000
+    Y80000 = 80000
+    Y100000 = 100000
+
+    @property
+    def number(self) -> int:
+        """The `LstCos` / `LstCosT` value for this band: 1 for the lowest to 16 for the highest."""
+        return [*BudgetBand].index(self) + 1
+
+
+class FieldsError(ValueError):
+    """A rule over several fields, naming the ones at fault (read by `search._faulty`)."""
+
+    def __init__(self, message: str, fields: tuple[str, ...]) -> None:
+        """Keep the message and the names of the fields at fault."""
+        super().__init__(message)
+        self.fields = fields
+
+
 type AreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{4}$")]
 type SubAreaCode = Annotated[str, StringConstraints(pattern=r"^A\d{6}$")]
 type StationCode = Annotated[str, StringConstraints(pattern=r"^R\d{1,6}$")]
@@ -214,7 +255,7 @@ class SearchStatus(StrEnum):
 
 
 class SearchCriteria(BaseModel):
-    """The genre, sort order and radius a search asked for, or a fetched page reflects."""
+    """The genre, sort, radius, meal and budget a search asked for, or a fetched page reflects."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -222,6 +263,9 @@ class SearchCriteria(BaseModel):
     sort: Sort = Sort.STANDARD
     radius: Radius | None = None
     """Around a station; `None` is the site's default of 800 m (see `Radius`)."""
+    meal: Meal | None = None
+    budget_min: BudgetBand | None = None
+    budget_max: BudgetBand | None = None
 
 
 class CriteriaComparison(BaseModel):
@@ -325,10 +369,22 @@ class SearchQuery(BaseModel):
     """Which page of results: 20 restaurants each."""
     radius: Radius | None = None
     """Around a station only. `None` is the site's default of 800 m, and so is `Radius.M800`."""
+    meal: Meal | None = None
+    budget_min: BudgetBand | None = None
+    """The lower budget; for the dinner budget, or the lunch budget when `meal` is lunch."""
+    budget_max: BudgetBand | None = None
 
     @model_validator(mode="after")
     def _codes_match_the_prefecture(self) -> Self:
         _check_location_codes(self)
+        return self
+
+    @model_validator(mode="after")
+    def _budget_runs_upwards(self) -> Self:
+        low, high = self.budget_min, self.budget_max
+        if low is not None and high is not None and low > high:
+            msg = "budget_min is above budget_max"
+            raise FieldsError(msg, ("budget_min", "budget_max"))
         return self
 
     @field_validator("radius")

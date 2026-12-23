@@ -8,9 +8,10 @@ from pydantic import Field, WithJsonSchema
 
 from umai_mcp.app import AppContext
 from umai_mcp.tabelog.errors import TabelogError
-from umai_mcp.tabelog.models import Genre, LocationKind, Prefecture, Radius, Sort
+from umai_mcp.tabelog.models import BudgetBand, Genre, LocationKind, Meal, Prefecture, Radius, Sort
 from umai_mcp.tabelog.search import (
     SearchOutcome,
+    parse_budget,
     parse_location,
     parse_page,
     parse_query,
@@ -46,6 +47,12 @@ only when the user wants more restaurants; the reply's `last_page` says where to
 `radius` is the distance around a station in metres (300, 500, 800, 1000, 3000, 5000 or
 10000; 800 is the usual one) and applies to station searches only.
 
+`meal` limits the search to lunch. `budget_min` and `budget_max` limit the price, in yen:
+the dinner budget, or the lunch budget when `meal` is lunch. They must be one of the
+listed amounts, which are tabelog.com's own bands; nothing is rounded. When the user
+names an amount between two bands, ask which band they want, or choose a listed one and
+say which.
+
 Errors are a JSON object with an `error` code: `location_not_found` and
 `location_ambiguous` (with `alternatives`), `invalid_query` (with the `fields` at
 fault, e.g. a `page` that does not exist), `tabelog_unreachable`, `tabelog_unavailable`
@@ -68,6 +75,16 @@ RADIUS = WithJsonSchema(
 )
 """The radii in metres, published as an enum while the tool checks them itself (800 is the
 site's default: accepted, and the same search as no radius)."""
+
+BUDGET = WithJsonSchema(
+    {
+        "anyOf": [
+            {"type": "integer", "enum": [int(band) for band in BudgetBand]},
+            {"type": "null"},
+        ]
+    }
+)
+"""The budget bands in yen, published as an enum while the tool checks them itself."""
 
 ARGUMENTS = {"name": "location"}
 """Query fields whose tool argument has another name."""
@@ -106,12 +123,27 @@ def register(server: MCPServer[AppContext]) -> None:
         radius: Annotated[
             object, RADIUS, Field(description="Metres around a station, with station")
         ] = None,
+        meal: Annotated[
+            str | None,
+            one_of(Meal, optional=True),
+            Field(description="Only restaurants open for this meal"),
+        ] = None,
+        budget_min: Annotated[
+            object, BUDGET, Field(description="Lowest budget in yen: a listed amount")
+        ] = None,
+        budget_max: Annotated[
+            object, BUDGET, Field(description="Highest budget in yen: a listed amount")
+        ] = None,
     ) -> Annotated[CallToolResult, SearchOutcome]:
         app = ctx.request_context.lifespan_context
         try:
-            criteria = parse_query({"prefecture": prefecture, "genre": genre, "sort": sort})
+            criteria = parse_query(
+                {"prefecture": prefecture, "genre": genre, "sort": sort, "meal": meal}
+            )
             page_number = parse_page(page, app.max_page)
             around = parse_radius(radius)
+            lowest = parse_budget(budget_min, "budget_min")
+            highest = parse_budget(budget_max, "budget_max")
             where = parse_location(
                 {
                     "prefecture": criteria.prefecture,
@@ -131,6 +163,9 @@ def register(server: MCPServer[AppContext]) -> None:
                 sort=criteria.sort,
                 page=page_number,
                 radius=around,
+                meal=criteria.meal,
+                budget_min=lowest,
+                budget_max=highest,
                 max_page=app.max_page,
                 memory=app.restaurants,
             )
