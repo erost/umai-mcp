@@ -34,12 +34,12 @@ When a search is at lunch and its sort is `ranking`, the sort parameters SHALL b
 #### Scenario: Lunch ranking
 - **GIVEN** a solver is configured
 - **WHEN** a search at lunch for udon in `tokyo` / `A1302` is made with sort `ranking`
-- **THEN** the page requested is `/tokyo/A1302/rstLst/lunch/udon/?Srt=D&SrtT=rtl&sort_mode=1`
+- **THEN** the page requested is `/tokyo/A1302/rstLst/lunch/udon/?Srt=D&SrtT=rtl&sort_mode=1&LstCos=0&LstCosT=0&RdoCosTp=1`
 
 #### Scenario: Other sorts at lunch
 - **GIVEN** a solver is configured
 - **WHEN** a search at lunch is made with sort `review_count`
-- **THEN** the query string is `Srt=D&SrtT=rvcn`
+- **THEN** the query string is `Srt=D&SrtT=rvcn&LstCos=0&LstCosT=0&RdoCosTp=1`
 
 ### Requirement: Searches can be limited to a budget range
 A search SHALL take a lower and an upper budget, in yen, each none or one of the site's bands. When either is given, the query string SHALL carry `LstCos` (the lower band's number, `0` for none), `LstCosT` (the upper band's number, `0` for none) and `RdoCosTp`: `2` for the dinner budget, or `1` when the search is at lunch. The budget SHALL come after the sort parameters and before the radius.
@@ -58,6 +58,19 @@ A search SHALL take a lower and an upper budget, in yen, each none or one of the
 - **GIVEN** a solver is configured
 - **WHEN** a search around station `R1157` within 1000 m is made with sort `ranking` and an upper budget of 3000
 - **THEN** the query string is `Srt=D&SrtT=rt&sort_mode=1&LstCos=0&LstCosT=3&RdoCosTp=2&LstRange=SB`
+
+### Requirement: A lunch search has no budget limit unless asked
+A search at lunch with no budget SHALL carry `LstCos=0&LstCosT=0&RdoCosTp=1`, so that it lists every lunch restaurant. The site's own `lunch/` page for a place with no genre and no query string is limited to ¥2,000, and a search SHALL NOT inherit that limit.
+
+#### Scenario: Lunch without a budget
+- **GIVEN** a solver is configured
+- **WHEN** a search at lunch is made in `tokyo` / `A1302` with no genre, no sort and no budget
+- **THEN** the page requested is `/tokyo/A1302/rstLst/lunch/?LstCos=0&LstCosT=0&RdoCosTp=1`
+
+#### Scenario: Lunch with a genre and no budget
+- **GIVEN** a solver is configured
+- **WHEN** a search at lunch for udon in `tokyo` / `A1302` is made with no sort and no budget
+- **THEN** the page requested is `/tokyo/A1302/rstLst/lunch/udon/?LstCos=0&LstCosT=0&RdoCosTp=1`
 
 ### Requirement: Budgets are the site's bands
 A budget amount SHALL be one of 1000, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 15000, 20000, 30000, 40000, 50000, 60000, 80000 or 100000, whose band numbers are 1 to 16 in that order. Any other amount, or a lower budget above the upper one, SHALL fail as an invalid query naming the fields at fault, before any request. The amount SHALL NOT be rounded to a band.

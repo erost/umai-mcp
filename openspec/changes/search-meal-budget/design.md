@@ -9,7 +9,7 @@ Current state, with `search-pagination-radius` applied:
 - `SearchCriteria(genre, sort, radius)` and `CriteriaComparison` give `status`: a search that needs the list page and has no solver, or whose list page stays challenged, falls back to the top page and is `partial`.
 - `Genre` is a closed enum of 46 slugs that excludes `lunch`.
 
-Findings from the archived `add-restaurant-search` design (a captured session, not re-checked with a solver today): `rstLst/lunch/udon/` and `rstLst/lunch/` are list pages with their own titles and totals; the site's lunch links use `SrtT=rtl` for the ranking, `RdoCosTp=1` for the budget and `cond63-0x-01` for lunch budget bands; `?LstCos=1&LstCosT=2&RdoCosTp=1` works on a path-built URL. `LstCos` and `LstCosT` take `0` for no limit and `1` to `16` for the bands.
+Findings from the archived `add-restaurant-search` design (a captured session, checked again with a solver on 2026-12-23, see D2 and D3): `rstLst/lunch/udon/` and `rstLst/lunch/` are list pages with their own titles and totals; the site's lunch links use `SrtT=rtl` for the ranking, `RdoCosTp=1` for the budget and `cond63-0x-01` for lunch budget bands; `?LstCos=1&LstCosT=2&RdoCosTp=1` works on a path-built URL. `LstCos` and `LstCosT` take `0` for no limit and `1` to `16` for the bands.
 
 ## Goals / Non-Goals
 
@@ -34,9 +34,11 @@ Alternative: a boolean `lunch`. Rejected: it can't grow, and `meal` reads better
 
 `list_page_path` writes `rstLst/`, then `lunch/` when the meal is lunch, then the genre, then the page, then the query string in this order: sort, budget, radius. The budget parameters are always `LstCos`, `LstCosT`, `RdoCosTp` together, `LstCos=0` or `LstCosT=0` for a missing bound, which is how the site's form sends no limit. `needs_list_page` is true for a meal or a budget as well.
 
+A lunch search always sends them, with no limit when none was asked for. Checked with a solver at one area (2026-12-23): `lunch/` with no genre and no query string lists 2,451 restaurants, exactly what an upper budget of ¥2,000 lists (`LstCosT=2`); any query string, or `LstCos=0&LstCosT=0&RdoCosTp=1`, lists 3,305, all the lunch restaurants. So the site's own lunch page for a place has a hidden ¥2,000 limit, which a search at lunch must not inherit. With a genre (`lunch/ramen/`) there is no such limit, and the explicit parameters change nothing. `RdoCosTp` changes the result on a dinner path (`LstCosT=2`: 1,118 with `2`, 2,758 with `1`, as `2` when left out) and makes no difference under `lunch/`, where it is sent as the site sends it.
+
 ### D3. The lunch ranking
 
-For a lunch search the `ranking` sort maps to `Srt=D&SrtT=rtl&sort_mode=1`. The other sorts map as before: the archived design records `rtl` only as "lunch ranking", and lunch pages without sort parameters are already ranked, so `standard` sends nothing. Task 1 checks that `review_count` and `new_open` behave at lunch as they do without a meal, and revises D3 if they don't.
+For a lunch search the `ranking` sort maps to `Srt=D&SrtT=rtl&sort_mode=1`. The other sorts map as before. Checked with a solver (2026-12-23): at lunch `rtl` and the general ranking `rt` list the same restaurants in the same order, and `review_count` and `new_open` change the order as without a meal, over the same total of lunch restaurants. So `rtl` is sent as the site's own lunch links send it, though it makes no observable difference today; `standard` sends nothing.
 
 ### D4. Budgets are the site's bands, rejected otherwise
 
@@ -54,7 +56,6 @@ Three arguments are added to `search_restaurants`. The description gains a short
 
 ## Risks / Trade-offs
 
-- [The lunch parameters are from an earlier capture] → task 1 requests each of the paths and query strings of the spec with a solver and confirms the title and a plausible total; any difference is fixed in D2 or D3 and the spec before code.
-- [`RdoCosTp` may not be needed with a `lunch/` path] → sent as the site's own lunch links send it. Task 1 checks that dropping it changes the result; if it doesn't, it is still sent.
+- [The lunch parameters came from an earlier capture] → task 1 requested each path and query string of the spec with a solver; the hidden lunch limit it found is handled in D2. The live test (task 4.2) checks that a lunch search lists more than the plain `lunch/` page.
 - [Without a solver, lunch and budget searches are `partial`] → the same as genre and sort; the existing description tells the model to report which criteria were not applied.
 - [A budget between bands is an error for a model that does not read the schema] → the error names the field, and the schema lists the bands.

@@ -12,7 +12,7 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 
 - **`search_restaurants`**: restaurants in a prefecture, optionally narrowed to a place and a
   genre, sorted like the site's own lists; returns one page (up to 20) and the total. See
-  [Pages and radius](#pages-and-radius).
+  [Pages and radius](#pages-and-radius) and [Lunch and budget](#lunch-and-budget).
   The place is a Japanese name (see [Place names](#place-names)) or codes from
   `find_locations`. Your MCP client translates romaji: "yakitori around Ebisu station" becomes
   `prefecture=tokyo`, `location=恵比寿駅`, `genre=yakitori`, and the server searches
@@ -59,6 +59,24 @@ retrieved the search fails with `tabelog_blocked` rather than showing page 1 aga
 is the same search as no radius. A radius is only for station searches (`invalid_query` with `fields: ["radius"]`
 otherwise, or for another distance). Like the genre and the sort order, it is a criterion: the
 reply's `criteria` says which radius was asked for and which one the results reflect.
+
+### Lunch and budget
+
+`meal: "lunch"` limits the search to lunch (`/tokyo/A1302/rstLst/lunch/udon/`). A lunch search lists
+every lunch restaurant of the place: the server asks for "no budget limit" explicitly, because
+tabelog.com's own lunch page for a place with no genre is limited to ¥2,000. With `meal` the `ranking`
+sort is the site's lunch ranking.
+
+`budget_min` and `budget_max` are amounts in yen: the dinner budget, or the lunch budget when `meal` is
+`lunch`. They must be one of tabelog.com's budget bands: 1000, 2000, 3000, 4000, 5000, 6000, 8000, 10000,
+15000, 20000, 30000, 40000, 50000, 60000, 80000 or 100000. Any other amount, or a minimum above the
+maximum, is an `invalid_query` with the `fields` at fault (`["budget_max"]`, or
+`["budget_min", "budget_max"]` for the order); nothing is rounded. The tool lists the bands, so a
+client can ask the user which one they mean for an amount in between.
+
+`meal` and the budget are criteria, like the genre and the sort order: without a solver the server
+can't ask for them, serves the place's own page, and says so (`status: "partial"`, with the criteria
+asked for and those the results reflect).
 
 ### Place names
 
@@ -216,8 +234,8 @@ around 恵比寿駅, ranked, with no solver:
 {
   "status": "partial",
   "criteria": {
-    "requested": {"genre": "yakitori", "sort": "ranking", "radius": null},
-    "applied": {"genre": null, "sort": "standard", "radius": null}
+    "requested": {"genre": "yakitori", "sort": "ranking", "radius": null, "meal": null, "budget_min": null, "budget_max": null},
+    "applied": {"genre": null, "sort": "standard", "radius": null, "meal": null, "budget_min": null, "budget_max": null}
   },
   "path": "/tokyo/A1303/A130302/R1528/",
   "location_name": "恵比寿駅",
@@ -245,7 +263,7 @@ to the server log as `search.failed`, `locations.failed` or `restaurant_details.
 |---|---|---|
 | `location_ambiguous` | `alternatives` | several places have that name ([Place names](#place-names)) |
 | `location_not_found` | `alternatives` (maybe `[]`) | no place has that name, or tabelog.com has no such place |
-| `invalid_query` | `fields`: the arguments at fault | an argument is not valid: unknown prefecture, genre, sort or kind; a page that doesn't exist; a radius that isn't one of the distances, or for a search with no station; malformed or mismatched codes; a name with codes |
+| `invalid_query` | `fields`: the arguments at fault | an argument is not valid: unknown prefecture, genre, sort, meal or kind; a page that doesn't exist; a radius that isn't one of the distances, or for a search with no station; a budget that isn't one of the bands, or a minimum above the maximum; malformed or mismatched codes; a name with codes |
 | `restaurant_not_found` | none | tabelog.com has no restaurant with that id, or no page at that URL |
 | `tabelog_unreachable` | none | tabelog.com can't be reached (network) |
 | `tabelog_unavailable` | none | tabelog.com answers with an error, or something the server can't read |

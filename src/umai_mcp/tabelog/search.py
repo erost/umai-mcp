@@ -26,10 +26,13 @@ from umai_mcp.tabelog.errors import (
     NotFoundError,
 )
 from umai_mcp.tabelog.models import (
+    BudgetBand,
     CriteriaComparison,
+    FieldsError,
     Genre,
     Location,
     LocationInput,
+    Meal,
     Radius,
     RestaurantSummary,
     SearchCriteria,
@@ -49,6 +52,9 @@ SORT_PARAMS: Mapping[Sort, tuple[tuple[str, str], ...]] = {
     Sort.NEW_OPEN: (("Srt", "D"), ("SrtT", "nod")),
 }
 """Query parameters of each sort order, exactly as tabelog.com's own sort links send them."""
+
+LUNCH_RANKING = (("Srt", "D"), ("SrtT", "rtl"), ("sort_mode", "1"))
+"""The `ranking` sort at lunch: the lunch ranking, as the site's lunch links send it."""
 
 TOP_PAGE_CRITERIA = SearchCriteria()
 """What a location's top page reflects: no genre, the default order."""
@@ -78,7 +84,7 @@ class SearchOutcome(BaseModel):
     status: SearchStatus
     """`complete` when the results reflect every requested criterion, `partial` otherwise."""
     criteria: CriteriaComparison
-    """The genre, sort and radius asked for, and those the results reflect."""
+    """The genre, sort, radius, meal and budget asked for, and those the results reflect."""
 
     @model_validator(mode="after")
     def _status_follows_the_criteria(self) -> Self:
@@ -121,7 +127,9 @@ def _validate[M: BaseModel](model: type[M], fields: Mapping[str, object], what: 
         raise InvalidQueryError(description, message, _faulty(error, fields)) from error
 
 
-NOT_LOCATION = frozenset({"prefecture", "genre", "sort", "page", "radius"})
+NOT_LOCATION = frozenset(
+    {"prefecture", "genre", "sort", "page", "radius", "meal", "budget_min", "budget_max"}
+)
 """Fields no rule between location fields blames."""
 
 
@@ -133,7 +141,10 @@ def _faulty(error: ValidationError, fields: Mapping[str, object]) -> tuple[str, 
     """
     faulty: dict[str, None] = {}
     for detail in error.errors():
-        if detail["loc"]:
+        cause = detail.get("ctx", {}).get("error")
+        if isinstance(cause, FieldsError):
+            faulty.update(dict.fromkeys(cause.fields))
+        elif detail["loc"]:
             faulty[str(detail["loc"][0])] = None
         else:
             given = (name for name, value in fields.items() if value is not None)
@@ -177,6 +188,22 @@ def parse_radius(value: object) -> Radius | None:
     raise InvalidQueryError(repr(value), msg, fields=("radius",))
 
 
+def parse_budget(value: object, field: str) -> BudgetBand | None:
+    """Return the band for an amount in yen (`None` for none), or raise `InvalidQueryError`.
+
+    Only the site's own bands are accepted, and never rounded to (`search-meal-budget` D4).
+    """
+    if value is None:
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and value in set(BudgetBand):
+        return BudgetBand(value)
+    allowed = ", ".join(str(int(band)) for band in BudgetBand)
+    msg = f"{field} must be one of {allowed} yen"
+    raise InvalidQueryError(repr(value), msg, fields=(field,))
+
+
 def top_page_path(query: SearchQuery) -> str:
     """Return the location's top page, e.g. `/tokyo/A1303/`: never a query string."""
     return "/" + "/".join((query.prefecture.value, *query.path_codes())) + "/"
@@ -185,33 +212,59 @@ def top_page_path(query: SearchQuery) -> str:
 def list_page_path(query: SearchQuery) -> str:
     """Return the list path the site itself links to.
 
-    E.g. `/tokyo/A1302/rstLst/udon/`, or `/tokyo/A1302/rstLst/udon/2/?Srt=D…` with a page and
-    a sort: the page segment comes after the genre, then the sort parameters, then the radius.
+    E.g. `/tokyo/A1302/rstLst/udon/`, or `/tokyo/A1302/rstLst/lunch/udon/2/?Srt=D…` at lunch
+    with a page and a sort: the `lunch/` segment comes first, then the genre and the page, then
+    the query string: the sort parameters, the budget, then the radius.
     """
+    lunch = query.meal is Meal.LUNCH
     path = top_page_path(query) + "rstLst/"
+    if lunch:
+        path += "lunch/"
     if query.genre is not None:
         path += f"{query.genre.value}/"
     if query.page > 1:
         path += f"{query.page}/"
-    params = SORT_PARAMS[query.sort]
+    params = LUNCH_RANKING if lunch and query.sort is Sort.RANKING else SORT_PARAMS[query.sort]
+    if lunch or query.budget_min is not None or query.budget_max is not None:
+        params = (*params, *_budget_params(query, lunch=lunch))
     if query.radius is not None and query.radius.code is not None:
         params = (*params, ("LstRange", query.radius.code))
     return f"{path}?{urlencode(params)}" if params else path
 
 
+def _budget_params(query: SearchQuery, *, lunch: bool) -> tuple[tuple[str, str], ...]:
+    """Return the budget parameters: `0` is no limit, which a lunch search without a budget sends.
+
+    The site's `lunch/` page for a place with no genre is itself limited to ¥2,000 (design D2).
+    """
+    lower = query.budget_min.number if query.budget_min is not None else 0
+    upper = query.budget_max.number if query.budget_max is not None else 0
+    return (("LstCos", str(lower)), ("LstCosT", str(upper)), ("RdoCosTp", "1" if lunch else "2"))
+
+
 def needs_list_page(query: SearchQuery) -> bool:
-    """Whether the query has a genre, sort, radius or page the top page can't apply."""
+    """Whether the query has something the top page can't apply: genre, sort, meal..."""
     return (
         query.genre is not None
         or query.sort is not Sort.STANDARD
         or query.radius is not None
+        or query.meal is not None
+        or query.budget_min is not None
+        or query.budget_max is not None
         or query.page > 1
     )
 
 
 def requested_criteria(query: SearchQuery) -> SearchCriteria:
-    """Return the genre, sort and radius the query asks for."""
-    return SearchCriteria(genre=query.genre, sort=query.sort, radius=query.radius)
+    """Return the genre, sort, radius, meal and budget the query asks for."""
+    return SearchCriteria(
+        genre=query.genre,
+        sort=query.sort,
+        radius=query.radius,
+        meal=query.meal,
+        budget_min=query.budget_min,
+        budget_max=query.budget_max,
+    )
 
 
 def last_page(total: int, max_page: int) -> int:
@@ -269,6 +322,9 @@ async def _degraded(client: TabelogClient, query: SearchQuery, cause: ChallengeC
         genre=query.genre.value if query.genre is not None else None,
         sort=query.sort.value,
         radius=query.radius.value if query.radius is not None else None,
+        meal=query.meal.value if query.meal is not None else None,
+        budget_min=query.budget_min.value if query.budget_min is not None else None,
+        budget_max=query.budget_max.value if query.budget_max is not None else None,
     )
     return await _top_page(client, query)
 
@@ -283,6 +339,9 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
     sort: Sort = Sort.STANDARD,
     page: int = 1,
     radius: Radius | None = None,
+    meal: Meal | None = None,
+    budget_min: BudgetBand | None = None,
+    budget_max: BudgetBand | None = None,
     max_page: int = SEARCH_MAX_PAGE,
     memory: RestaurantMemory | None = None,
 ) -> SearchOutcome:
@@ -307,6 +366,9 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
             "sort": sort,
             "page": page,
             "radius": radius,
+            "meal": meal,
+            "budget_min": budget_min,
+            "budget_max": budget_max,
         }
     )
     catalogue.check(query, top_page_path(query))

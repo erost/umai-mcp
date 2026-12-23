@@ -23,11 +23,13 @@ from umai_mcp.tabelog.errors import (
 )
 from umai_mcp.tabelog.models import (
     Alternative,
+    BudgetBand,
     CriteriaComparison,
     Genre,
     Location,
     LocationInput,
     LocationKind,
+    Meal,
     Place,
     Prefecture,
     Radius,
@@ -44,6 +46,7 @@ from umai_mcp.tabelog.search import (
     last_page,
     list_page_path,
     needs_list_page,
+    parse_budget,
     parse_location,
     parse_page,
     parse_query,
@@ -122,6 +125,63 @@ PATHS: list[tuple[dict[str, object], str]] = [
     (
         {**STATION, "radius": 500, "genre": "yakitori", "page": 2},
         "/tokyo/A1311/A131101/R1157/rstLst/yakitori/2/?LstRange=SG",
+    ),
+    # Lunch: the segment comes first; a lunch search always carries its budget (no limit: 0).
+    (
+        {"prefecture": "tokyo", "area": "A1302", "genre": "udon", "meal": "lunch"},
+        "/tokyo/A1302/rstLst/lunch/udon/?LstCos=0&LstCosT=0&RdoCosTp=1",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1302", "meal": "lunch"},
+        "/tokyo/A1302/rstLst/lunch/?LstCos=0&LstCosT=0&RdoCosTp=1",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1302", "genre": "udon", "meal": "lunch", "page": 2},
+        "/tokyo/A1302/rstLst/lunch/udon/2/?LstCos=0&LstCosT=0&RdoCosTp=1",
+    ),
+    (
+        {
+            "prefecture": "tokyo",
+            "area": "A1302",
+            "genre": "udon",
+            "meal": "lunch",
+            "sort": "ranking",
+        },
+        "/tokyo/A1302/rstLst/lunch/udon/?Srt=D&SrtT=rtl&sort_mode=1&LstCos=0&LstCosT=0&RdoCosTp=1",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1302", "meal": "lunch", "sort": "review_count"},
+        "/tokyo/A1302/rstLst/lunch/?Srt=D&SrtT=rvcn&LstCos=0&LstCosT=0&RdoCosTp=1",
+    ),
+    (
+        {
+            "prefecture": "tokyo",
+            "area": "A1302",
+            "meal": "lunch",
+            "budget_min": 1000,
+            "budget_max": 2000,
+        },
+        "/tokyo/A1302/rstLst/lunch/?LstCos=1&LstCosT=2&RdoCosTp=1",
+    ),
+    # Budgets: dinner unless at lunch; band numbers; after the sort, before the radius.
+    (
+        {"prefecture": "tokyo", "area": "A1302", "budget_max": 5000},
+        "/tokyo/A1302/rstLst/?LstCos=0&LstCosT=5&RdoCosTp=2",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1302", "budget_min": 8000, "budget_max": 100_000},
+        "/tokyo/A1302/rstLst/?LstCos=7&LstCosT=16&RdoCosTp=2",
+    ),
+    (
+        {"prefecture": "tokyo", "area": "A1302", "budget_min": 1000},
+        "/tokyo/A1302/rstLst/?LstCos=1&LstCosT=0&RdoCosTp=2",
+    ),
+    (
+        {**STATION, "radius": 1000, "sort": "ranking", "budget_max": 3000},
+        (
+            "/tokyo/A1311/A131101/R1157/rstLst/?Srt=D&SrtT=rt&sort_mode=1"
+            "&LstCos=0&LstCosT=3&RdoCosTp=2&LstRange=SB"
+        ),
     ),
 ]
 
@@ -1154,3 +1214,151 @@ async def test_a_radius_for_a_name_that_is_not_a_station_is_an_invalid_query() -
 
     assert caught.value.fields == ("radius",)
     assert "/tokyo/C13114/" not in site.requests
+
+
+# --- meal and budget (search-meal-budget) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"meal": "lunch"}, True),
+        ({"budget_max": 5000}, True),
+        ({"budget_min": 1000}, True),
+    ],
+)
+def test_needs_list_page_for_a_meal_or_a_budget(fields: dict[str, object], expected: bool) -> None:  # noqa: FBT001
+    assert needs_list_page(parse_query({"prefecture": "tokyo"} | fields)) is expected
+
+
+@pytest.mark.parametrize(
+    ("fields", "blamed"),
+    [
+        ({"meal": "dinner"}, ("meal",)),
+        ({"genre": "lunch"}, ("genre",)),
+        ({"budget_max": 4500}, ("budget_max",)),
+        ({"budget_min": 0}, ("budget_min",)),
+        ({"budget_min": 5000, "budget_max": 3000}, ("budget_min", "budget_max")),
+        (
+            {"area": "A1311", "budget_min": 5000, "budget_max": 3000},
+            ("budget_min", "budget_max"),
+        ),
+    ],
+)
+def test_meal_and_budget_are_validated_with_their_names(
+    fields: dict[str, object], blamed: tuple[str, ...]
+) -> None:
+    with pytest.raises(InvalidQueryError) as caught:
+        parse_query({"prefecture": "tokyo"} | fields)
+
+    assert caught.value.fields == blamed
+
+
+def test_an_equal_budget_range_is_valid() -> None:
+    query = parse_query({"prefecture": "tokyo", "budget_min": 3000, "budget_max": 3000})
+
+    assert query.budget_min is query.budget_max
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        (1000, BudgetBand.Y1000),
+        (5000.0, BudgetBand.Y5000),
+        (100_000, BudgetBand.Y100000),
+    ],
+)
+def test_parse_budget(value: object, expected: BudgetBand | None) -> None:
+    assert parse_budget(value, "budget_max") is expected
+
+
+@pytest.mark.parametrize("value", [0, 4500, -1000, 1000.5, "2000", True, 120_000])
+def test_parse_budget_rejects_what_is_not_a_band_and_names_the_argument(value: object) -> None:
+    with pytest.raises(InvalidQueryError) as caught:
+        parse_budget(value, "budget_min")
+
+    assert caught.value.fields == ("budget_min",)
+    assert "1000, 2000, 3000" in str(caught.value)
+
+
+UENO_LUNCH = f"{UENO_LIST}lunch/?LstCos=0&LstCosT=0&RdoCosTp=1"
+UENO_LUNCH_BUDGET = f"{UENO_LIST}lunch/?LstCos=1&LstCosT=2&RdoCosTp=1"
+
+
+@pytest.mark.anyio
+async def test_a_lunch_budget_search_with_a_solver_is_applied() -> None:
+    site = Pages(tokyo() | {UENO_LUNCH_BUDGET: list_page(TRAIL, "上野駅", total=30)})
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client,
+            catalogue,
+            resolver,
+            where(**UENO_CODES),
+            meal=Meal.LUNCH,
+            budget_min=BudgetBand.Y1000,
+            budget_max=BudgetBand.Y2000,
+        )
+
+    assert site.requests == [UENO_LUNCH_BUDGET]
+    assert outcome.status is SearchStatus.COMPLETE
+    applied = outcome.model_dump(mode="json")["criteria"]["applied"]
+    assert (applied["meal"], applied["budget_min"], applied["budget_max"]) == ("lunch", 1000, 2000)
+
+
+@pytest.mark.anyio
+async def test_a_lunch_search_without_a_budget_asks_for_no_limit() -> None:
+    site = Pages(tokyo() | {UENO_LUNCH: list_page(TRAIL, "上野駅", total=30)})
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client, catalogue, resolver, where(**UENO_CODES), meal=Meal.LUNCH
+        )
+
+    assert site.requests == [UENO_LUNCH]
+    assert outcome.criteria.applied.budget_max is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("solver", [None, failing_solver], ids=["solver-off", "solver-fails"])
+async def test_meal_and_budget_that_cannot_be_applied_make_the_search_partial(
+    solver: Callable[[httpx2.Request], httpx2.Response] | None,
+) -> None:
+    site = Pages(tokyo() | {UENO_LUNCH_BUDGET: challenge()})
+    async with searching(site, solver) as (client, catalogue, resolver):
+        with capture_logs() as logs:
+            outcome = await run_search(
+                client,
+                catalogue,
+                resolver,
+                where(**UENO_CODES),
+                meal=Meal.LUNCH,
+                budget_min=BudgetBand.Y1000,
+                budget_max=BudgetBand.Y2000,
+            )
+
+    assert site.requests[-1] == UENO_STATION
+    assert outcome.status is SearchStatus.PARTIAL
+    requested = outcome.criteria.requested
+    assert (requested.meal, requested.budget_max) == (Meal.LUNCH, BudgetBand.Y2000)
+    assert outcome.criteria.applied.meal is None
+    assert outcome.criteria.applied.budget_min is None
+    entry = degraded(logs)[0]
+    assert (entry["meal"], entry["budget_min"], entry["budget_max"]) == ("lunch", 1000, 2000)
+
+
+@pytest.mark.anyio
+async def test_a_budget_the_wrong_way_round_fails_before_any_request() -> None:
+    site = Pages(tokyo())
+    async with searching(site) as (client, catalogue, resolver):
+        with pytest.raises(InvalidQueryError) as caught:
+            await run_search(
+                client,
+                catalogue,
+                resolver,
+                where(**UENO_CODES),
+                budget_min=BudgetBand.Y5000,
+                budget_max=BudgetBand.Y3000,
+            )
+
+    assert caught.value.fields == ("budget_min", "budget_max")
+    assert site.requests == []

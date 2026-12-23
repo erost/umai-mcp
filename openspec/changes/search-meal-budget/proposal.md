@@ -10,6 +10,7 @@ Issue #37 asks that a search can be limited to lunch and to a budget ("lunch pla
 
 - **`meal`**: `search_restaurants` takes `meal: "lunch"`. It is sent as the `lunch/` segment before the genre (`/tokyo/A1302/rstLst/lunch/udon/`). Without it the search is as before. `lunch` is not a genre and stays out of the genre list.
 - **`budget_min` and `budget_max`**: amounts in yen, each one of tabelog.com's own bands: ¥1,000, 2,000, 3,000, 4,000, 5,000, 6,000, 8,000, 10,000, 15,000, 20,000, 30,000, 40,000, 50,000, 60,000, 80,000 and 100,000. They are sent as `LstCos` (lower) and `LstCosT` (upper), with `RdoCosTp=2` for the dinner budget and `RdoCosTp=1` when `meal` is `lunch`. An amount that is not a band is rejected as an invalid query naming the field; the tool's input schema lists the bands, and the description tells the model to use them.
+- **No hidden limit at lunch**: checked with a solver, the site's `lunch/` page for a place with no genre is limited to ¥2,000 (2,451 restaurants in one area, against 3,305 at lunch with no limit). A lunch search always sends the budget parameters, with no limit when none was asked for.
 - **The lunch ranking**: with `meal: "lunch"`, the `ranking` sort is sent as the lunch ranking (`SrtT=rtl`).
 - **Both are criteria**: `criteria` reports `meal`, `budget_min` and `budget_max`, and a search that could not apply them (no solver, or a failed solve) is `partial`, as for genre and sort.
 - **Behaviour changes for existing clients**: none that break. Without the new arguments a search is as before; `criteria` gains three fields.
