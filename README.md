@@ -49,13 +49,14 @@ default): the restaurants a search listed, up to 1000, and the pages it read.
 
 `search_restaurants` returns 20 restaurants at a time. `page` (1 by default) asks for another: the
 reply says its `page` and the `last_page` there is for these criteria, at most 60 (tabelog.com
-serves 1,200 restaurants per search; `UMAI_MCP_SEARCH_MAX_PAGE` can lower that). One call fetches
+serves 1,200 restaurants per search; `UMAI_MCP_SEARCH_MAX_PAGE` can lower that, not raise it). One call fetches
 one page, so "more" is another call with the next page. A page that doesn't exist is an
 `invalid_query` with `fields: ["page"]`. Pages after the first need the list page: when it can't be
 retrieved the search fails with `tabelog_blocked` rather than showing page 1 again.
 
 `radius` is the distance around a station in metres: 300, 500, 800 (the site's default), 1000,
-3000, 5000 or 10000. It is only for station searches (`invalid_query` with `fields: ["radius"]`
+3000, 5000 or 10000. 800 is accepted, but it is the site's default and it has no code to send, so it
+is the same search as no radius. A radius is only for station searches (`invalid_query` with `fields: ["radius"]`
 otherwise, or for another distance). Like the genre and the sort order, it is a criterion: the
 reply's `criteria` says which radius was asked for and which one the results reflect.
 
@@ -274,7 +275,7 @@ For example:
 | `UMAI_MCP_SOLVER_TIMEOUT` | `60` | Seconds the solver may spend on one challenge |
 | `UMAI_MCP_REQUEST_INTERVAL` | `3` | Minimum seconds between requests to tabelog.com (at least `1`) |
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
-| `UMAI_MCP_SEARCH_MAX_PAGE` | `60` | The highest page a search may ask for; 60 is what tabelog.com serves |
+| `UMAI_MCP_SEARCH_MAX_PAGE` | `60` | The highest page a search may ask for, from `1` to `60` (all tabelog.com serves) |
 | `UMAI_MCP_RESTAURANT_CACHE_TTL` | `43200` | Seconds the restaurants a search listed, and the pages read for their details, are kept in memory; `0` keeps nothing |
 | `UMAI_MCP_DATA_DIR` | unset (`/data` in the image) | Directory for the location catalogue, kept across restarts; unset keeps it in memory |
 | `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location list, or a name's suggestions, stays current before it is fetched again |

@@ -232,10 +232,21 @@ def test_location_kinds_in_order() -> None:
     ]
 
 
-def test_every_radius_has_its_range_code() -> None:
+def test_800_m_is_a_radius_with_no_code_and_means_no_radius() -> None:
+    station = {"area": "A1311", "sub_area": "A131101", "station": "R1157"}
+    assert Radius.M800.code is None
+    assert (
+        SearchQuery.model_validate({"prefecture": "tokyo", **station, "radius": 800}).radius is None
+    )
+    # The default is accepted wherever a radius is not: it is the same as asking for none.
+    assert SearchQuery.model_validate({"prefecture": "tokyo", "radius": 800}).radius is None
+
+
+def test_every_other_radius_has_its_range_code() -> None:
     assert {radius.value: radius.code for radius in Radius} == {
         300: "SF",
         500: "SG",
+        800: None,
         1000: "SB",
         3000: "SC",
         5000: "SD",
