@@ -23,6 +23,7 @@ def test_defaults() -> None:
     assert settings.data_dir is None
     assert settings.catalogue_max_age == 2_592_000.0
     assert settings.restaurant_cache_ttl == 43_200.0
+    assert settings.search_max_page == 60
 
 
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -111,3 +112,19 @@ def test_restaurant_cache_ttl_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UMAI_MCP_RESTAURANT_CACHE_TTL", "0")
 
     assert Settings().restaurant_cache_ttl == 0
+
+
+def test_search_max_page_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UMAI_MCP_SEARCH_MAX_PAGE", "10")
+
+    assert Settings().search_max_page == 10
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1.5"])
+def test_search_max_page_must_be_a_whole_number_from_1(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("UMAI_MCP_SEARCH_MAX_PAGE", value)
+
+    with pytest.raises(ValidationError):
+        Settings()

@@ -4,17 +4,24 @@ from typing import Annotated
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import CallToolResult, TextContent
-from pydantic import Field
+from pydantic import Field, WithJsonSchema
 
 from umai_mcp.app import AppContext
 from umai_mcp.tabelog.errors import TabelogError
-from umai_mcp.tabelog.models import Genre, LocationKind, Prefecture, Sort
-from umai_mcp.tabelog.search import SearchOutcome, parse_location, parse_query, run_search
+from umai_mcp.tabelog.models import DEFAULT_RADIUS, Genre, LocationKind, Prefecture, Radius, Sort
+from umai_mcp.tabelog.search import (
+    SearchOutcome,
+    parse_location,
+    parse_page,
+    parse_query,
+    parse_radius,
+    run_search,
+)
 from umai_mcp.tools.errors import failure, one_of
 
 DESCRIPTION = """\
 Search restaurants on tabelog.com in a Japanese prefecture, optionally narrowed to a
-place and a genre, and return the first page of results (up to 20) with the total.
+place and a genre, and return one page of results (up to 20) with the total.
 
 Give the place either as `location`, a Japanese name, or as codes from
 `find_locations` (`area`, `sub_area`, `station`), not both. Translate romaji first:
@@ -34,13 +41,31 @@ the results reflect (e.g. no genre, standard order): tell the user which of
 `criteria.requested` could not be applied, and that the restaurants are those of
 the place in general.
 
+Results come 20 at a time, `page` 1 first. Ask for the next `page`, in another call,
+only when the user wants more restaurants; the reply's `last_page` says where to stop.
+`radius` is the distance around a station in metres (300, 500, 800, 1000, 3000, 5000 or
+10000; 800 is the usual one) and applies to station searches only.
+
 Errors are a JSON object with an `error` code: `location_not_found` and
 `location_ambiguous` (with `alternatives`), `invalid_query` (with the `fields` at
-fault), `tabelog_unreachable`, `tabelog_unavailable` or `tabelog_blocked`.
+fault, e.g. a `page` that does not exist), `tabelog_unreachable`, `tabelog_unavailable`
+or `tabelog_blocked` (also when a page after the first could not be retrieved).
 
 A search takes about 3 s, longer when tabelog.com challenges the request, plus a
 few seconds the first time a place name is looked up.\
 """
+
+PAGE = WithJsonSchema({"type": "integer", "minimum": 1, "default": 1})
+"""Published as an integer from 1; the tool checks it, for an `invalid_query` code."""
+RADIUS = WithJsonSchema(
+    {
+        "anyOf": [
+            {"type": "integer", "enum": sorted((*Radius, DEFAULT_RADIUS))},
+            {"type": "null"},
+        ]
+    }
+)
+"""The radii in metres, published as an enum while the tool checks them itself."""
 
 ARGUMENTS = {"name": "location"}
 """Query fields whose tool argument has another name."""
@@ -73,10 +98,18 @@ def register(server: MCPServer[AppContext]) -> None:
             Field(description="Cuisine or kind of place"),
         ] = None,
         sort: Annotated[str, one_of(Sort), Field(description="Result order")] = Sort.STANDARD.value,
+        page: Annotated[
+            int | float, PAGE, Field(description="Page of results, 20 per page; 1 is the first")
+        ] = 1,
+        radius: Annotated[
+            int | float | None, RADIUS, Field(description="Metres around a station, with station")
+        ] = None,
     ) -> Annotated[CallToolResult, SearchOutcome]:
         app = ctx.request_context.lifespan_context
         try:
             criteria = parse_query({"prefecture": prefecture, "genre": genre, "sort": sort})
+            page_number = parse_page(page, app.max_page)
+            around = parse_radius(radius)
             where = parse_location(
                 {
                     "prefecture": criteria.prefecture,
@@ -94,6 +127,9 @@ def register(server: MCPServer[AppContext]) -> None:
                 where,
                 genre=criteria.genre,
                 sort=criteria.sort,
+                page=page_number,
+                radius=around,
+                max_page=app.max_page,
                 memory=app.restaurants,
             )
         except TabelogError as error:

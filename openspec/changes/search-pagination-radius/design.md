@@ -11,7 +11,9 @@ Current state:
 - `run_search` catches `NotFoundError` from the page and evicts the location from the catalogue.
 - Typed errors: `InvalidQueryError(fields)` becomes `invalid_query` with the tool's argument names.
 
-Checked 2026-12-20: `/tokyo/A1302/rstLst/2/` and `/tokyo/A1302/rstLst/100/` are answered with a challenge without a solver, so no page after the first can be read without one, and the limit tabelog.com puts on the page number could not be measured from here. The URL forms come from the archived `add-restaurant-search` design (page segment `udon/2/`, 20 results per page, `LstRange` codes).
+Checked 2026-12-20: `/tokyo/A1302/rstLst/2/` and `/tokyo/A1302/rstLst/100/` are answered with a challenge without a solver, so no page after the first can be read without one.
+
+Measured 2026-12-23 with a solver (task 1.1): `/tokyo/rstLst/60/` (of 139,871 restaurants) is served, and `/tokyo/rstLst/61/`, `/100/` and `/1000/` are answered with HTTP 200 and a generic error page (title "このページを表示することができません", no result count): the limit is 60 pages, 1,200 restaurants. A page past the end of a short list (`…/R1528/rstLst/ramen/4/` of 53 restaurants) is a list page with "0 件を表示 / 全 0 件" and a few suggested restaurants, the same page a search with no match gets, so the list parser already reads it as no restaurants. Neither is a 404. The list page's links and forms have no page-size parameter (only `LstRange`, `SrtT` and other filters), so the size is 20. `LstRange` works with a page segment (`…/R1528/rstLst/2/?LstRange=SF` is page 2 of 975), and `SF` and `SE` changed the station's total from 1,883 to 975 and 85,075. The URL forms come from the archived `add-restaurant-search` design (page segment `udon/2/`, 20 results per page, `LstRange` codes).
 
 ## Goals / Non-Goals
 
@@ -45,7 +47,7 @@ Alternative: return page 1's top page as `partial` with `page: 1`. Rejected: the
 
 ### D5. Pages that do not exist
 
-For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists no restaurants, becomes `InvalidQueryError(fields=("page",))`. `run_search` does not evict the location in that case: a missing page says nothing about the location, which page 1 or an earlier call showed to exist. What tabelog.com does beyond the last page (not found, an empty list, or the last page again) is confirmed in task 1. The first two are handled here. If it serves the last page again, the page cannot be told from a real one without another request, so the spec's "page that does not exist" scenario is revised in task 1.1 and `last_page` is what keeps clients from asking.
+For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists no restaurants, becomes `InvalidQueryError(fields=("page",))`. `run_search` does not evict the location in that case: a missing page says nothing about the location, which page 1 or an earlier call showed to exist. Beyond the last page tabelog.com serves a list with no restaurants (HTTP 200, total 0), which the parser reads as such, so it is an invalid `page`; the check is `results.total == 0` for a page above 1. A page above the limit is the generic error page, which the parser rejects: the default maximum page keeps it from being requested, and an operator who raises the maximum past 60 gets `tabelog_unavailable` for it.
 
 ### D6. `page` and `last_page` in the result
 
@@ -55,7 +57,7 @@ For `page > 1`, a `NotFoundError` from the page, or a page that parses but lists
 
 The page size is tabelog.com's, not ours: the only thing configured here is how far a client may page.
 
-`Settings.search_max_page` (`UMAI_MCP_SEARCH_MAX_PAGE`, an integer of at least 1) defaults to tabelog.com's own limit on page numbers, which task 1 measures with a solver; the value used until then is 60, which is a guess to be replaced. It protects the client from asking tabelog.com for pages it does not serve, and lets an operator lower it. The issue asked for no cap of our own beyond tabelog.com's.
+`Settings.search_max_page` (`UMAI_MCP_SEARCH_MAX_PAGE`, an integer of at least 1) defaults to 60, tabelog.com's own limit on page numbers (measured, see Context). It protects the client from asking tabelog.com for pages it does not serve, and lets an operator lower it. The issue asked for no cap of our own beyond tabelog.com's.
 
 ### D8. Description
 
@@ -64,7 +66,7 @@ The description gains a short paragraph: results come 20 at a time, ask for the 
 ## Risks / Trade-offs
 
 - [Pages cannot be read without a solver] → page 2 fails as `tabelog_blocked` with no solver, and the tool description states that errors can be `tabelog_blocked`. A page 1 request is unaffected.
-- [The page limit is unmeasured] → task 1 measures it before the default is fixed. Until then 60 is provisional and the spec only says "the configured maximum".
+- [The page limit is tabelog.com's] → 60 pages (measured 2026-12-23); if it changes, a page above it is served as an error page, and the operator can lower or raise the setting.
 - [A client that asks for pages in a loop] → each call is one request at the request interval, and `last_page` and the description discourage it; there is no limit per conversation.
 - [A client that always sends 800] → 800 is the default and is normalised to none, so with an area search it gets a plain search, not an error.
 - [Radius makes a search `partial` without a solver] → as genre and sort do; the description already tells the model to report which criteria were not applied.

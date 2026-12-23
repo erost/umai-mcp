@@ -193,10 +193,11 @@ async def test_search_restaurants_by_station_name() -> None:
     outcome = result.structured_content
     assert outcome["status"] == "complete"
     assert outcome["criteria"] == {
-        "requested": {"genre": None, "sort": "standard"},
-        "applied": {"genre": None, "sort": "standard"},
+        "requested": {"genre": None, "sort": "standard", "radius": None},
+        "applied": {"genre": None, "sort": "standard", "radius": None},
     }
     assert outcome["total"] == 1_676
+    assert (outcome["page"], outcome["last_page"]) == (1, 60)  # 84 pages, capped at 60
     assert [r["name"] for r in outcome["restaurants"]] == ["Restaurant 1"]
     location = outcome["location"]
     assert (location["kind"], location["code"], location["name"]) == ("station", "R1157", "上野駅")
@@ -218,8 +219,8 @@ async def test_search_restaurants_without_a_solver_is_partial() -> None:
     outcome = result.structured_content
     assert outcome["status"] == "partial"
     assert outcome["criteria"] == {
-        "requested": {"genre": "yakitori", "sort": "ranking"},
-        "applied": {"genre": None, "sort": "standard"},
+        "requested": {"genre": "yakitori", "sort": "ranking", "radius": None},
+        "applied": {"genre": None, "sort": "standard", "radius": None},
     }
     assert outcome["total"] == 1_676
     assert requests[-1] == UENO_STATION
@@ -567,3 +568,113 @@ async def test_a_page_that_is_not_a_restaurant_page_is_unavailable() -> None:
     result = await search_then_details({"restaurant": "13000001"}, [], answers)
 
     assert json.loads(error_text(result)) == {"error": "tabelog_unavailable"}
+
+
+UENO_PAGE_2 = "/tokyo/A1311/A131101/R1157/rstLst/2/"
+UENO_300M = "/tokyo/A1311/A131101/R1157/rstLst/?LstRange=SF"
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_publishes_page_and_radius() -> None:
+    async with Client(create_server(Settings())) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    search = tools["search_restaurants"]
+    arguments = search.input_schema["properties"]
+    assert arguments["page"]["minimum"] == 1
+    assert arguments["radius"]["anyOf"][0]["enum"] == [300, 500, 800, 1000, 3000, 5000, 10000]
+    assert search.input_schema["required"] == ["prefecture"]
+    assert search.output_schema is not None
+    assert {"page", "last_page"} <= set(search.output_schema["properties"])
+    description = search.description or ""
+    for words in ("next `page`", "only when the user wants more", "`last_page`", "radius"):
+        assert words in description
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_page_2_with_a_solver_is_complete() -> None:
+    requests: list[str] = []
+    PAGES[UENO_PAGE_2] = restaurant_page(95)
+    try:
+        server = create_server(
+            Settings.model_validate({"solver_mode": "solve", "solver_url": "http://solver:8191"}),
+            factory(requests),
+        )
+        async with Client(server) as client:
+            result = await client.call_tool("search_restaurants", SEARCH_UENO | {"page": 2})
+    finally:
+        del PAGES[UENO_PAGE_2]
+
+    assert not result.is_error
+    outcome = result.structured_content
+    assert (outcome["page"], outcome["last_page"], outcome["total"]) == (2, 5, 95)
+    assert outcome["status"] == "complete"
+    assert requests == [UENO_PAGE_2]
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_page_2_without_a_page_to_fall_back_on_is_blocked() -> None:
+    requests: list[str] = []
+    blocked = httpx2.Response(403, headers={"cf-mitigated": "challenge"}, text=CHALLENGE)
+    result = await call(
+        "search_restaurants", SEARCH_UENO | {"page": 2}, requests, {UENO_PAGE_2: blocked}
+    )
+
+    assert json.loads(error_text(result)) == {"error": "tabelog_blocked"}
+    assert requests == [UENO_PAGE_2]  # the place's own page is not shown instead
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_radius_without_a_solver_is_partial() -> None:
+    requests: list[str] = []
+    result = await call("search_restaurants", SEARCH_UENO | {"radius": 300}, requests)
+
+    outcome = result.structured_content
+    assert outcome["status"] == "partial"
+    assert outcome["criteria"]["requested"]["radius"] == 300
+    assert outcome["criteria"]["applied"]["radius"] is None
+    assert requests[-1] == UENO_STATION
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_radius_800_is_the_plain_search() -> None:
+    requests: list[str] = []
+    result = await call("search_restaurants", SEARCH_UENO | {"radius": 800}, requests)
+
+    assert result.structured_content["status"] == "complete"
+    assert result.structured_content["criteria"]["requested"]["radius"] is None
+    assert requests == [UENO_STATION]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("extra", "fields"),
+    [
+        ({"page": 0}, ["page"]),
+        ({"page": 61}, ["page"]),
+        ({"page": 1.5}, ["page"]),
+        ({"radius": 400}, ["radius"]),
+        ({"radius": 300, "station": None}, ["radius"]),
+    ],
+)
+async def test_search_restaurants_rejects_a_bad_page_or_radius(
+    extra: dict[str, Any], fields: list[str]
+) -> None:
+    requests: list[str] = []
+    result = await call("search_restaurants", SEARCH_UENO | extra, requests)
+
+    assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": fields}
+    assert requests == []
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_a_page_past_the_last_is_an_invalid_page() -> None:
+    answers = {UENO_PAGE_2: httpx2.Response(404, text="")}
+    server = create_server(
+        Settings.model_validate({"solver_mode": "solve", "solver_url": "http://solver:8191"}),
+        factory([], answers),
+    )
+    async with Client(server) as client:
+        result = await client.call_tool("search_restaurants", SEARCH_UENO | {"page": 2})
+
+    assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": ["page"]}

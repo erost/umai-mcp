@@ -16,3 +16,5 @@ class AppContext:
     catalogue: LocationCatalogue
     resolver: LocationResolver
     restaurants: RestaurantMemory
+    max_page: int
+    """The highest page of results a search may ask for."""

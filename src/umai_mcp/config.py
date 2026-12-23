@@ -11,6 +11,9 @@ type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 type LogFormat = Literal["auto", "json", "console"]
 type SolverMode = Literal["off", "solve", "reuse"]
 
+SEARCH_MAX_PAGE = 60
+"""How many pages of results tabelog.com serves for one search (1,200 restaurants)."""
+
 LOCAL_HOSTS = ["localhost:*", "127.0.0.1:*", "[::1]:*"]
 LOCAL_ORIGINS = ["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"]
 
@@ -74,6 +77,9 @@ class Settings(BaseSettings):
 
     `0` keeps nothing: `get_restaurant_details` then never answers from a search.
     """
+
+    search_max_page: int = Field(default=SEARCH_MAX_PAGE, ge=1)
+    """The highest page of results a search may ask for (tabelog.com serves 60)."""
 
     data_dir: Path | None = None
     """Directory for data kept across restarts (the location catalogue).

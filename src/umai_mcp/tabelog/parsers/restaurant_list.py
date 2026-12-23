@@ -47,6 +47,9 @@ SELECTORS = (
 )
 """Every selector above: `scripts/synthesize_fixture.py` keeps only what they match."""
 
+PAGE_SIZE = 20
+"""Restaurants per list page: what every captured page showed, with no size option on the site."""
+
 NOT_FOUND_TITLE = "お探しのページが見つかりません"
 TOTAL = re.compile(r"全\s*([\d,]+)\s*件")
 MISSING = frozenset({"", "-"})

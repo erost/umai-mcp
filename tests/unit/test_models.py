@@ -9,6 +9,7 @@ from umai_mcp.tabelog.models import (
     LocationKind,
     Place,
     Prefecture,
+    Radius,
     SearchCriteria,
     SearchQuery,
     SearchStatus,
@@ -77,7 +78,11 @@ def test_valid_queries(fields: dict[str, str]) -> None:
         {"prefecture": "tokyo", "genre": "pizza/2"},
         {"prefecture": "tokyo", "genre": "RC0123"},
         {"prefecture": "tokyo", "sort": "rt"},
-        {"prefecture": "tokyo", "page": "2"},
+        {"prefecture": "tokyo", "page": 0},
+        {"prefecture": "tokyo", "page": 1.5},
+        {"prefecture": "tokyo", "radius": 300},
+        {"prefecture": "tokyo", "radius": 400},
+        {"prefecture": "tokyo", "area": "A1303", "sub_area": "A130302", "radius": 300},
         {"prefecture": "tokyo", "area": "A1311", "station": "R1157"},
         {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "1157"},
         {"prefecture": "tokyo", "area": "A1311", "sub_area": "A131101", "station": "R"},
@@ -225,3 +230,14 @@ def test_location_kinds_in_order() -> None:
         "town",
         "station",
     ]
+
+
+def test_every_radius_has_its_range_code() -> None:
+    assert {radius.value: radius.code for radius in Radius} == {
+        300: "SF",
+        500: "SG",
+        1000: "SB",
+        3000: "SC",
+        5000: "SD",
+        10000: "SE",
+    }
