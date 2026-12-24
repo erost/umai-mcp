@@ -1,0 +1,35 @@
+# Design
+
+## D1. The map's own search, by bounding box
+
+The site's map page loads its restaurants with one request, `/xml/rstmap`, taking the visible box (`minLat`, `maxLat`, `minLon`, `maxLon`), `lst` (20, 50 or 100 per answer), `pg`, `SrtT` and the search form's fields. It answers `<markers>` with a `<srchinfo cnt="…">` total and one `<marker>` per restaurant: id, page path, name, genre, `lat`, `lng`, score, review count, price bands and nearest station. Checked on 2026-12-25 with plain requests: no solver was needed; robots.txt (`User-agent: *`) has no rule for `/xml`; paging has no overlap and a page past the end is empty; `cnt` is not capped; `SrtT=rt` is ranking, `trend` the default; budget (`LstCos`, `LstCosT`) uses the list pages' 16 bands; `cat0` takes the six coarse categories (`RC`, `MC`, `SC`, `BC`, `YC`, `ZZ`).
+
+It is undocumented, used by the site's own page and not a published API. It may change without notice. The risk is accepted as for any page we read: a parser with a fixture and a live test that notice a change, and `tabelog_unavailable` when it breaks. (A review question.)
+
+## D2. A separate tool
+
+`search_restaurants` needs a prefecture and a place, and its results come from list pages. A point has neither. `search_nearby` has its own arguments, results and requirement set, and no existing requirement changes. Its radius is `distance` (metres), not `radius`, because `radius` is the station's own set of values.
+
+## D3. The site sees a coarse area
+
+A position is private. The box sent is the circle's bounding box, widened outward to the grid of 0.0025° (about 275 m in latitude, 225 m in longitude at Tokyo's latitude), so the request path holds only grid values. The client logs paths and keeps its cache by path, so logs and cache hold the grid area, never the point. The exact point lives only in the arguments of the search and in the distances it computes. The tool's errors and logs name fields, never values.
+
+## D4. The area is the box, not the circle
+
+Cutting the box to a circle would make pages uneven (a page of 20 would drop the corners) and force the total to come from fetching everything. So the whole snapped box is the area: `total` is the site's count for it, pages are the site's pages, and each restaurant has `distance_m`, computed from the exact point with an equirectangular approximation (exact enough under 10 km). The description tells the model that results may lie beyond `distance`. Sorting by distance is out of scope: it would need every page of the box.
+
+## D5. Only what the endpoint is known to apply
+
+Sort: standard (`trend`) and ranking (`rt`); the others are rejected as invalid. Budget: the dinner bands. Category: the six coarse ones. Genre slugs and lunch are not offered, instead of being accepted and not applied, so there is no `partial` here. A later change can add them once their parameters are known (task 1.1).
+
+## D6. Access
+
+One request per search, through the client's usual pacing, robots.txt check and cache. The client gets a method for the map's XML answer, as it has one for JSON. An answer that is not the expected XML is an unexpected-page error; a challenge is `tabelog_blocked`. No fallback exists, because there is no other page to ask.
+
+## D7. Parsing
+
+selectolax's lexbor reads the XML (the markers' attributes and `srchinfo`), so there is no new dependency, and the banned XML libraries stay banned. The parser exports `SELECTORS`, has a synthetic fixture (generated names, ids and coordinates) and a snapshot, per AGENTS.md.
+
+## D8. Outside Japan, and bad values
+
+Only values that can't be coordinates are rejected (non-finite numbers, latitude outside ±90, longitude outside ±180, a `distance` outside 100 to 5000, a page that is not a positive integer). A valid point with no restaurants, such as one outside Japan, returns total 0 with no restaurants; the server holds no map of Japan.
