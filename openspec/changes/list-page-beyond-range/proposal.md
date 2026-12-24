@@ -10,7 +10,7 @@ The parser ignores the extra restaurants only when the total is zero. For a tota
 
 - The list parser reads the range the page shows (`A~B 件を表示`) and keeps at most `B - A + 1` restaurants, the first ones in page order. The number of restaurants never exceeds what the page counts as its results.
 - A page that shows no range keeps what it lists, as today; a page that lists fewer restaurants than its range keeps them all.
-- The "restaurants listed on it" wording of the requirement is replaced by "the restaurants the page counts as its results". The per-restaurant rules (fields, missing values, promoted entries, normalisation) are also stated as a requirement of their own, unchanged, so the modified one is short enough to validate.
+- The "restaurants listed on it" wording of the requirement is replaced by "the restaurants within the range the page shows". The requirement's other sentences are shortened to stay within the validator's length limit, with the same meaning.
 - **Behaviour changes for existing clients**: a search whose list page pads its results returns fewer restaurants, all of them matches. Nothing else changes: no new field, no new request.
 
 ## Capabilities
