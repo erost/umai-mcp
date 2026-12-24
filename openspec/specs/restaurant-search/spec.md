@@ -445,7 +445,7 @@ Only a list page has pages after the first. When the list page of page 2 or late
 - **THEN** the list page is tried once, nothing else is requested, and the tool returns `{"error": "tabelog_blocked"}`
 
 ### Requirement: Station searches take a radius
-A search at a station SHALL take a radius in metres: 300, 500, 800, 1000, 3000, 5000 or 10000. 800 is the site's default and SHALL send nothing. The others SHALL be sent as the site's own links send them, `LstRange` with `SF` (300), `SG` (500), `SB` (1000), `SC` (3000), `SD` (5000) or `SE` (10000), after the sort parameters. A radius that is not one of these, or a radius for a search that has no station, SHALL fail as an invalid query naming `radius`, before any request.
+A search at a station SHALL take a radius in metres: 300, 500, 800, 1000, 3000, 5000 or 10000. 800 is the site's default and SHALL send nothing. The others SHALL be sent as the site's own links send them, `LstRange` with `SF` (300), `SG` (500), `SB` (1000), `SC` (3000), `SD` (5000) or `SE` (10000), after the sort parameters. A radius that does not fit the search SHALL be rejected, as `A radius that does not fit the place is rejected early` says.
 
 #### Scenario: 300 m around a station
 - **GIVEN** a solver is configured
@@ -560,3 +560,23 @@ The `search_restaurants` tool description SHALL tell the model that `meal` limit
 #### Scenario: Listed tool
 - **WHEN** a client lists the server's tools
 - **THEN** the description of `search_restaurants` names `meal`, lunch, the dinner budget and the bands, and the input schema lists the 16 amounts for `budget_min` and `budget_max`
+
+### Requirement: A radius that does not fit the place is rejected early
+A radius that is not a supported distance, or that is given with codes and no station, SHALL fail as an invalid query naming `radius`, before any request; so SHALL one given with a name and a `kind` other than `station`. One given with any other name SHALL fail the same way once the name resolves to a place that is not a station, before any restaurant page is fetched. A radius of 800, the default, is no radius and is never rejected for the place.
+
+#### Scenario: Radius with a name of another kind
+- **WHEN** a radius is given with the name `中野区` and kind `city`
+- **THEN** no request is sent, and it fails as an invalid query whose fields are `["radius"]`
+
+#### Scenario: The default radius with a name of another kind
+- **WHEN** a search is made with the name `中野区`, kind `city` and radius 800
+- **THEN** it is searched as a search with no radius
+
+#### Scenario: Radius with a name that is not a station
+- **WHEN** a radius is given with the name `中野区` and no kind, and the name resolves to a city
+- **THEN** no restaurant page is requested, and it fails as an invalid query whose fields are `["radius"]`
+
+#### Scenario: Radius with a station name
+- **GIVEN** a solver is configured
+- **WHEN** a search is made with the name `上野駅` and radius 300
+- **THEN** the page requested carries `LstRange=SF`
