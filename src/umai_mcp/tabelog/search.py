@@ -32,6 +32,7 @@ from umai_mcp.tabelog.models import (
     Genre,
     Location,
     LocationInput,
+    LocationKind,
     Meal,
     Radius,
     RestaurantSummary,
@@ -215,6 +216,20 @@ def check_budget_range(low: BudgetBand | None, high: BudgetBand | None) -> None:
         raise InvalidQueryError(given, msg, fields=("budget_min", "budget_max"))
 
 
+def check_radius_kind(radius: Radius | None, kind: LocationKind | None) -> None:
+    """Raise `InvalidQueryError` naming `radius` when a name's `kind` says it is no station.
+
+    A radius is around a station. 800 m is the default and means no radius, so it fits any
+    place. With no `kind`, whether a name is a station is known only once it is resolved
+    (`SearchQuery` checks it then, before any restaurant page); `kind` settles it earlier.
+    """
+    if radius is None or radius is Radius.M800 or kind is None or kind is LocationKind.STATION:
+        return
+    given = f"radius={radius.value}, kind={kind.value}"
+    msg = "a radius is around a station"
+    raise InvalidQueryError(given, msg, fields=("radius",))
+
+
 def top_page_path(query: SearchQuery) -> str:
     """Return the location's top page, e.g. `/tokyo/A1303/`: never a query string."""
     return "/" + "/".join((query.prefecture.value, *query.path_codes())) + "/"
@@ -367,6 +382,7 @@ async def run_search(  # noqa: PLR0913 - the search's collaborators, then its cr
     `memory`, when given, for `get_restaurant_details`.
     """
     check_budget_range(budget_min, budget_max)
+    check_radius_kind(radius, where.kind)
     if where.name is not None:
         where = await _resolve(resolver, where)
     codes = where.model_dump(include={"area", "sub_area", "station", "city", "town"})
