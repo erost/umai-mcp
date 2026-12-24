@@ -20,7 +20,7 @@ Current state: `run_search` resolves a name (`_resolve`, which may send the sugg
 
 ### D1. Check `kind` first, the place after
 
-`run_search` raises `InvalidQueryError(fields=("radius",))` before resolving a name when a radius is given with a `kind` other than `station`: the one case the arguments settle. With no `kind`, resolution runs as today and the existing `SearchQuery` check fails after it. The alternative of resolving every name before anything else is what happens now; the alternative of rejecting any radius with a name that doesn't say `kind: "station"` would fail searches that are valid (`上野駅` with a radius), and was rejected.
+`run_search` raises `InvalidQueryError(fields=("radius",))` before resolving a name when a radius other than 800 is given with a `kind` other than `station`: the one case the arguments settle. 800 is the site's default and `SearchQuery` already turns it into no radius, so it is never rejected for the place. With no `kind`, resolution runs as today and the existing `SearchQuery` check fails after it. The alternative of resolving every name before anything else is what happens now; the alternative of rejecting any radius with a name that doesn't say `kind: "station"` would fail searches that are valid (`上野駅` with a radius), and was rejected.
 
 ### D2. The spec says what it promises
 
