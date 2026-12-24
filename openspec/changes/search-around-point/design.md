@@ -6,9 +6,9 @@ The site's map page loads its restaurants with one request, `/xml/rstmap`, takin
 
 It is undocumented, used by the site's own page and not a published API. It may change without notice. The risk is accepted as for any page we read: a parser with a fixture and a live test that notice a change, and `tabelog_unavailable` when it breaks. (A review question.)
 
-## D2. A separate tool
+## D2. A separate tool, for any coordinates
 
-`search_restaurants` needs a prefecture and a place, and its results come from list pages. A point has neither. `search_nearby` has its own arguments, results and requirement set, and no existing requirement changes. Its radius is `distance` (metres), not `radius`, because `radius` is the station's own set of values.
+`search_restaurants` needs a prefecture and a place, and its results come from list pages. A point has neither. `search_around_point` has its own arguments, results and requirement set, and no existing requirement changes. Its radius is `distance` (metres), not `radius`, because `radius` is the station's own set of values.
 
 ## D3. The site sees a coarse area
 
@@ -33,3 +33,7 @@ selectolax's lexbor reads the XML (the markers' attributes and `srchinfo`), so t
 ## D8. Outside Japan, and bad values
 
 Only values that can't be coordinates are rejected (non-finite numbers, latitude outside ±90, longitude outside ±180, a `distance` outside 100 to 5000, a page that is not a positive integer). A valid point with no restaurants, such as one outside Japan, returns total 0 with no restaurants; the server holds no map of Japan.
+
+## D9. Where the coordinates come from is the caller's job
+
+The tool takes a point and does not care whose it is: the user's, or a place's. Its name and description say "around a point", not "near me", so a model uses it for "near me" (position from a host location tool, or asked) and for "near X" (X's coordinates from its knowledge, its own map or web search, or asked). Coordinates known only roughly are used with a wider `distance`. Places the site already knows by name (a station, area, city) keep using `search_restaurants`, whose results come from the site's own list pages.

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A tool searches around a point
-The server SHALL provide a tool `search_nearby` taking `latitude` and `longitude` in degrees and a `distance` in metres, an integer from 100 to 5000, 500 by default. It SHALL return the total of the area searched, the restaurants of one page, and `last_page`. Each restaurant SHALL hold its id, name, page URL, rating, review count, genres, budget bands, nearest station and `distance_m`, the metres from the given point.
+The server SHALL provide a tool `search_around_point` taking `latitude` and `longitude` in degrees and a `distance` in metres, an integer from 100 to 5000, 500 by default. It SHALL return the total of the area searched, the restaurants of one page, and `last_page`. Each restaurant SHALL hold its id, name, page URL, rating, review count, genres, budget bands, nearest station and `distance_m`, the metres from the given point.
 
 #### Scenario: Around Tokyo Tower
 - **WHEN** a search is made at latitude 35.6586, longitude 139.7454 with the default distance
@@ -83,9 +83,16 @@ A search SHALL send one request, through the client's pacing, robots.txt check a
 - **WHEN** tabelog.com answers with a page that is not the map's XML
 - **THEN** the search fails as `tabelog_unavailable`
 
-### Requirement: The tool description guides coordinates
-The `search_nearby` description SHALL tell the model to read the user's position from a location tool when its host has one and the user's request needs it, to ask the user otherwise, never to guess it, and to use a landmark's known coordinates. It SHALL tell the model that restaurants may lie beyond `distance`, that `distance_m` says how far each is, and that it names no challenge handling or solver.
+### Requirement: The tool description guides where coordinates come from
+The `search_around_point` description SHALL say that it searches around any coordinates, and where to get them: the user's position from a location tool when its host has one and the user says "near me", the known coordinates of a place the user names, or else the user. It SHALL tell the model never to guess a position and to widen `distance` when the coordinates are approximate.
 
-#### Scenario: The description names the steps
+#### Scenario: The description names the sources
 - **WHEN** the tools are listed
-- **THEN** the description of `search_nearby` names a location tool, asking the user, a landmark's coordinates, `distance_m` and "beyond", and has none of `Cloudflare`, `solver` or `challenge`
+- **THEN** the description of `search_around_point` names a location tool, a named place's coordinates, asking the user and widening `distance`
+
+### Requirement: The tool description states what the results are
+The `search_around_point` description SHALL tell the model to use `search_restaurants` for a station, area or city by name, that restaurants may lie beyond `distance` with `distance_m` saying how far, and SHALL name no challenge handling, Cloudflare or solver.
+
+#### Scenario: The description's limits
+- **WHEN** the tools are listed
+- **THEN** the description of `search_around_point` names `search_restaurants`, `distance_m` and "beyond", and has none of `Cloudflare`, `solver` or `challenge`
