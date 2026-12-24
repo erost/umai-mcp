@@ -25,11 +25,15 @@ A latitude that is not a finite number from -90 to 90, a longitude that is not a
 - **THEN** no request is sent, and it fails as an invalid query whose fields are `["distance"]`
 
 ### Requirement: The site sees only a coarse area
-The area requested from tabelog.com SHALL be the circle's bounding box widened outward to a grid of 0.0025°, so that the request holds no given coordinate. The total and the pages SHALL be those of that area, which MAY include restaurants beyond the distance.
+The area requested from tabelog.com SHALL be the circle's bounding box widened outward to a grid of 0.0025°, so that the request holds no given coordinate, and clamped to latitude ±90 and longitude ±180, with each minimum below its maximum. The total and the pages SHALL be those of that area, which MAY include restaurants beyond the distance.
 
 #### Scenario: The box is snapped
 - **WHEN** a search is made at latitude 35.6586, longitude 139.7454 within 500 m
 - **THEN** every coordinate in the request is a multiple of 0.0025 and contains the circle, and the given latitude and longitude do not appear in it
+
+#### Scenario: Near the edge of the coordinate range
+- **WHEN** a search is made at latitude 90 or at longitude 179.99 within 5000 m
+- **THEN** the box is clamped to latitude 90 and longitude 180 (still multiples of 0.0025), its minimum is below its maximum, and it is sent
 
 #### Scenario: Beyond the circle
 - **WHEN** the area holds a restaurant 640 m from the point and the distance is 500
@@ -47,7 +51,7 @@ The exact latitude and longitude SHALL NOT appear in any log line, error text, c
 - **THEN** the error text holds no coordinate
 
 ### Requirement: Nearby results take a page and a sort
-A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranking`, sent as the site's `trend` and `rt` order; another sort SHALL fail as an invalid query naming `sort`. Pages hold 20 restaurants. A page past the end of a non-empty area SHALL fail as an invalid query naming `page`.
+A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranking`, sent as the site's `trend` and `rt` order; another sort SHALL fail as an invalid query naming `sort`. Pages hold 20 restaurants. A page of 2 or later that lists nothing SHALL be checked against page 1 of the same area: it fails as an invalid query naming `page` when the area has restaurants, and is an empty result when it has none.
 
 #### Scenario: Ranking
 - **WHEN** a search is made with sort `ranking`
@@ -59,24 +63,46 @@ A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranki
 
 #### Scenario: A page past the end
 - **WHEN** a search asks for page 30 of an area with 265 restaurants
-- **THEN** it fails as an invalid query whose fields are `["page"]`
+- **THEN** page 30 lists nothing, page 1 of the area is then requested, and it fails as an invalid query whose fields are `["page"]`
 
-### Requirement: Nearby results take a budget and a category
-A search MAY take `budget_min` and `budget_max`, the dinner budget bands of `search_restaurants` and with the same validation, and a `category` of `restaurant`, `ramen`, `cafe_sweets`, `bar`, `ryokan` or `other`. They SHALL be sent as the site's budget parameters and `cat0`, and narrow the total.
+#### Scenario: Page 2 of an empty area
+- **WHEN** a search asks for page 2 of an area with no restaurants
+- **THEN** it returns total 0 and no restaurants, and it is not an error
+
+### Requirement: Nearby results take a budget
+A search MAY take `budget_min` and `budget_max`, dinner budgets that SHALL be validated and sent as in the requirements "Searches can be limited to a budget range" and "Budgets are the site's bands": an amount that is not a band, or a minimum above the maximum, fails as an invalid query naming the fields at fault, before any request.
+
+#### Scenario: Budget band
+- **WHEN** a search gives `budget_min` 3000 and `budget_max` 4000
+- **THEN** the request carries `LstCos=3` and `LstCosT=4` with `RdoCosTp=2`
+
+#### Scenario: Budget the wrong way round
+- **WHEN** a search gives `budget_min` 5000 and `budget_max` 3000
+- **THEN** no request is sent, and it fails as an invalid query whose fields are `["budget_min", "budget_max"]`
+
+### Requirement: Nearby results take a category
+A search MAY take a `category`, which SHALL be sent as `cat0`: `restaurant` `RC`, `ramen` `MC`, `cafe_sweets` `SC`, `bar` `BC`, `ryokan` `YC`, `other` `ZZ`. It narrows the total. Any other category SHALL fail as an invalid query naming `category`, before any request.
 
 #### Scenario: Ramen
 - **WHEN** a search around a point gives category `ramen`
 - **THEN** the request carries `cat0=MC`, and the total is that of the ramen restaurants in the area
 
-#### Scenario: Budget band
-- **WHEN** a search gives `budget_min` 3000 and `budget_max` 4000
-- **THEN** the request carries the matching `LstCos` and `LstCosT` with the dinner price type
+#### Scenario: A category that does not exist
+- **WHEN** a search gives category `udon`
+- **THEN** no request is sent, and it fails as an invalid query whose fields are `["category"]`
+
+### Requirement: Listed restaurants are remembered for their details
+A successful search SHALL keep each restaurant it lists, with a summary of what the map gives (name, page, rating, review count, genres, budget bands and nearest station; the rest absent), as the requirement "Searched restaurants are remembered for their details" says for `search_restaurants`, so that `get_restaurant_details` can return it when its page cannot be retrieved. A failed search SHALL remember nothing.
+
+#### Scenario: Details of a restaurant first seen around a point
+- **WHEN** a search around a point lists restaurant `13009310`
+- **THEN** `get_restaurant_details` for `13009310` can return that summary without any request for it
 
 ### Requirement: Access to the map answer
-A search SHALL send one request, through the client's pacing, robots.txt check and cache, and with no solver. A challenged answer SHALL fail as `tabelog_blocked`; a network error as `tabelog_unreachable`; an answer that is not the map's XML as `tabelog_unavailable`.
+A search SHALL send one request, or two for a page of 2 or later that lists nothing, through the client's pacing, robots.txt check and cache, and with no solver. A challenged answer SHALL fail as `tabelog_blocked`; a network error as `tabelog_unreachable`; an answer that is not the map's XML as `tabelog_unavailable`.
 
 #### Scenario: One request
-- **WHEN** a search is made
+- **WHEN** a search is made for page 1
 - **THEN** exactly one request is sent
 
 #### Scenario: Unexpected answer
