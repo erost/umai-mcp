@@ -2,7 +2,7 @@
 
 ## D1. The map's own search, by bounding box
 
-The site's map page loads its restaurants with one request, `/xml/rstmap`, taking the visible box (`minLat`, `maxLat`, `minLon`, `maxLon`), `lst` (20, 50 or 100 per answer), `pg`, `SrtT` and the search form's fields. It answers `<markers>` with a `<srchinfo cnt="…">` total and one `<marker>` per restaurant: id, page path, name, genre, `lat`, `lng`, score, review count, price bands and nearest station. Checked on 2026-12-25 with plain requests: no solver was needed; robots.txt (`User-agent: *`) has no rule for `/xml`; paging has no overlap and a page past the end is empty; `cnt` is not capped; `SrtT=rt` is ranking, `trend` the default; budget (`LstCos`, `LstCosT`) uses the list pages' 16 bands; `cat0` takes the six coarse categories (`RC`, `MC`, `SC`, `BC`, `YC`, `ZZ`).
+The site's map page loads its restaurants with one request, `/xml/rstmap`, taking the visible box (`minLat`, `maxLat`, `minLon`, `maxLon`), `lst` (20, 50 or 100 per answer), `pg`, `SrtT` and the search form's fields. It answers `<markers>` with a `<srchinfo cnt="…">` total and one `<marker>` per restaurant: id, page path, name, genre, `lat`, `lng`, score, review count, price bands and nearest station. Checked on 2026-12-25 with plain requests: no solver was needed; robots.txt (`User-agent: *`) has no rule for `/xml`; paging has no overlap and a page past the end is empty; `cnt` is not capped; `SrtT=rt` is ranking, `trend` the default; budget (`LstCos`, `LstCosT`) uses the list pages' 16 bands; a box outside Japan, or an empty one, answers 200 with `cnt="0"` and no markers, and so does a page past the end (so a past-end page can't be told from an empty area by its own answer); an inverted box (minimum above maximum) or a coordinate beyond ±90 or ±180 makes the site ignore the box and list everything (`cnt` 909,643), while a box ending exactly at 90 or 180 works; `cat0` takes the six coarse categories (`RC`, `MC`, `SC`, `BC`, `YC`, `ZZ`).
 
 It is undocumented, used by the site's own page and not a published API. It may change without notice. The risk is accepted as for any page we read: a parser with a fixture and a live test that notice a change, and `tabelog_unavailable` when it breaks. (A review question.)
 
@@ -13,6 +13,8 @@ It is undocumented, used by the site's own page and not a published API. It may 
 ## D3. The site sees a coarse area
 
 A position is private. The box sent is the circle's bounding box, widened outward to the grid of 0.0025° (about 275 m in latitude, 225 m in longitude at Tokyo's latitude), so the request path holds only grid values. The client logs paths and keeps its cache by path, so logs and cache hold the grid area, never the point. The exact point lives only in the arguments of the search and in the distances it computes. The tool's errors and logs name fields, never values.
+
+The box is built on integer grid units, clamped to ±90 and ±180, and checked to have each minimum below its maximum before it is sent: the site answers an inverted or out-of-range box with every restaurant it has, which would pass for a valid result. Near a pole the longitude half-width (distance over the cosine of the latitude) is capped at 180°.
 
 ## D4. The area is the box, not the circle
 
@@ -37,3 +39,11 @@ Only values that can't be coordinates are rejected (non-finite numbers, latitude
 ## D9. Where the coordinates come from is the caller's job
 
 The tool takes a point and does not care whose it is: the user's, or a place's. Its name and description say "around a point", not "near me", so a model uses it for "near me" (position from a host location tool, or asked) and for "near X" (X's coordinates from its knowledge, its own map or web search, or asked). Coordinates known only roughly are used with a wider `distance`. Places the site already knows by name (a station, area, city) keep using `search_restaurants`, whose results come from the site's own list pages.
+
+## D10. Empty pages
+
+A page past the end and an empty area both answer `cnt="0"`. For page 1 that is the empty result. For page 2 or later the search asks for page 1 of the same area, one more request and only in this case, to tell them apart: an area with restaurants makes it an invalid `page`, as for `search_restaurants`; an empty one stays an empty result.
+
+## D11. Details memory
+
+The restaurants listed are kept in the same memory as `search_restaurants`' (summaries, replaced by later searches), so `get_restaurant_details` has its fallback for a restaurant first seen here. The map gives fewer fields than a list page (no save count, closed days, rank or awards): those are absent, and the nearest station is its name without a distance.
