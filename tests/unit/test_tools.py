@@ -799,3 +799,16 @@ async def test_search_restaurants_a_budget_the_wrong_way_round_sends_no_request_
         "fields": ["budget_min", "budget_max"],
     }
     assert requests == []
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_a_radius_with_a_name_of_another_kind_sends_no_request() -> None:
+    requests: list[str] = []
+    result = await call(
+        "search_restaurants",
+        {"prefecture": "tokyo", "location": "中野区", "kind": "city", "radius": 300},
+        requests,
+    )
+
+    assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": ["radius"]}
+    assert requests == []

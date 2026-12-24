@@ -1216,6 +1216,45 @@ async def test_a_radius_for_a_name_that_is_not_a_station_is_an_invalid_query() -
     assert "/tokyo/C13114/" not in site.requests
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["city", "sub_area", "area", "town"])
+async def test_a_radius_with_a_name_of_another_kind_fails_before_any_request(kind: str) -> None:
+    site = Pages(tokyo() | CITY_PAGES)
+    async with searching(site) as (client, catalogue, resolver):
+        with pytest.raises(InvalidQueryError) as caught:
+            await run_search(
+                client, catalogue, resolver, where(name="中野区", kind=kind), radius=Radius.M300
+            )
+
+    assert caught.value.fields == ("radius",)
+    assert site.requests == []
+
+
+@pytest.mark.anyio
+async def test_the_default_radius_with_a_name_of_another_kind_is_a_plain_search() -> None:
+    site = Pages(tokyo() | CITY_PAGES)
+    async with searching(site) as (client, catalogue, resolver):
+        outcome = await run_search(
+            client, catalogue, resolver, where(name="中野区", kind="city"), radius=Radius.M800
+        )
+
+    assert site.requests[-1] == "/tokyo/C13114/"
+    assert outcome.status is SearchStatus.COMPLETE
+    assert outcome.criteria.requested.radius is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", [None, "station"])
+async def test_a_radius_with_a_station_name_is_searched(kind: str | None) -> None:
+    fields = {"name": "上野駅"} | ({"kind": kind} if kind else {})
+    site = Pages(tokyo() | NAMES | {UENO_300M: list_page(TRAIL, "上野駅", total=40)})
+    async with searching(site, unused_solver) as (client, catalogue, resolver):
+        outcome = await run_search(client, catalogue, resolver, where(**fields), radius=Radius.M300)
+
+    assert site.requests[-1] == UENO_300M
+    assert outcome.criteria.applied.radius is Radius.M300
+
+
 # --- meal and budget (search-meal-budget) ------------------------------------------
 
 

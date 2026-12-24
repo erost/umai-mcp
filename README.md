@@ -57,7 +57,9 @@ retrieved the search fails with `tabelog_blocked` rather than showing page 1 aga
 `radius` is the distance around a station in metres: 300, 500, 800 (the site's default), 1000,
 3000, 5000 or 10000. 800 is accepted, but it is the site's default and it has no code to send, so it
 is the same search as no radius. A radius is only for station searches (`invalid_query` with `fields: ["radius"]`
-otherwise, or for another distance). Like the genre and the sort order, it is a criterion: the
+otherwise, or for another distance). With a name, give `kind: "station"` or a station's name: a name that is
+then found to be something else fails the same way (before any restaurant page is fetched), and a `kind`
+other than `station` fails before any request. Like the genre and the sort order, it is a criterion: the
 reply's `criteria` says which radius was asked for and which one the results reflect.
 
 ### Lunch and budget
