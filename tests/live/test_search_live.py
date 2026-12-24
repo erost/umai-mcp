@@ -19,6 +19,7 @@ from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import InvalidQueryError
 from umai_mcp.tabelog.models import Genre, LocationKind, Prefecture, SearchResults, SearchStatus
+from umai_mcp.tabelog.parsers.restaurant_list import PAGE_SIZE
 from umai_mcp.tabelog.resolver import (
     REDIRECT_PATH,
     SUGGEST_PATH,
@@ -228,3 +229,14 @@ async def test_lunch_and_a_budget_change_the_total() -> None:
     assert lunch.results.total != plain.results.total
     # The site's own lunch page is limited to 2,000 yen; a search at lunch is not.
     assert 0 < cheap.results.total < lunch.results.total
+
+
+@pytest.mark.skipif(not SOLVER, reason="list pages need a solver")
+async def test_a_list_with_few_matches_returns_no_more_restaurants_than_its_total() -> None:
+    # A page with few matches can list other restaurants after them (`list-page-beyond-range`).
+    async with TabelogClient(Settings.model_validate(ENV)) as client:
+        query = parse_query({**EBISU_STATION, "genre": "tonkatsu"})
+        results = (await search_restaurants(client, query)).results
+
+    assert 0 < results.total < PAGE_SIZE
+    assert len(results.restaurants) == results.total

@@ -52,6 +52,8 @@ PAGE_SIZE = 20
 
 NOT_FOUND_TITLE = "お探しのページが見つかりません"
 TOTAL = re.compile(r"全\s*([\d,]+)\s*件")
+SHOWN = re.compile(r"([\d,]+)\s*~\s*([\d,]+)\s*件を表示")
+"""The range a page shows, `1~5 件を表示`: which of the matches it lists."""
 MISSING = frozenset({"", "-"})
 
 
@@ -73,6 +75,10 @@ def parse_restaurant_list(page: Page) -> SearchResults:
     items = tree.css(ITEMS)
     if not items:
         raise ParseError(page.path, f"tabelog.com reports {total} restaurants but lists none")
+    shown = _shown(tree)
+    if shown is not None:
+        # Other restaurants can follow the matches in the same container (`list-page-beyond-range`).
+        items = items[:shown]
     restaurants = tuple(_restaurant(item, page.path) for item in items)
     return SearchResults(path=page.path, total=total, restaurants=restaurants, location=location)
 
@@ -83,6 +89,19 @@ def _total(tree: LexborHTMLParser, path: str) -> int:
     if match is None:
         raise ParseError(path, "not a tabelog.com restaurant list (no result count)")
     return int(match.group(1).replace(",", ""))
+
+
+def _shown(tree: LexborHTMLParser) -> int | None:
+    """Return how many restaurants the page's range counts, or `None` when it shows none.
+
+    `41~53 件を表示` counts 13. A range that can't be read, or that runs backwards, is none.
+    """
+    count = tree.css_first(PAGE_COUNT)
+    match = SHOWN.search(_text(count) or "") if count is not None else None
+    if match is None:
+        return None
+    first, last = (int(group.replace(",", "")) for group in match.groups())
+    return last - first + 1 if 1 <= first <= last else None
 
 
 def _restaurant(item: LexborNode, path: str) -> RestaurantSummary:

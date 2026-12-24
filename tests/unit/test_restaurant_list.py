@@ -19,6 +19,7 @@ def page(html: str, path: str = PATH) -> Page:
 FIXTURE_PATHS = {
     "small": "/tokyo/A1302/A130204/rstLst/pizza/",
     "no_match": "/tokyo/A1302/A130204/rstLst/tapioca/",
+    "padded": "/tokyo/A1303/A130302/R1528/rstLst/tonkatsu/",
 }
 
 
@@ -44,7 +45,7 @@ def list_page(total: str, *items: str) -> Page:
     )
 
 
-@pytest.mark.parametrize("name", ["ranking", "standard", "small", "no_match"])
+@pytest.mark.parametrize("name", ["ranking", "standard", "small", "no_match", "padded"])
 def test_snapshot(name: str, snapshot: SnapshotAssertion) -> None:
     assert parse_restaurant_list(fixture(name)).model_dump() == snapshot
 
@@ -228,3 +229,54 @@ def test_a_town_page_names_its_town_and_city() -> None:
     assert location.city == Place(code="C13114", name="区1")
     assert location.town == Place(code="C36655", name="町1")
     assert location.kind is LocationKind.TOWN
+
+
+# --- the page's range (list-page-beyond-range) -------------------------------------
+
+
+def ranged_page(count: str, listed: int) -> Page:
+    """A list page whose count says `count` and that lists `listed` restaurants."""
+    items = "".join(item("", f"1300{n:04d}") for n in range(1, listed + 1))
+    return page(
+        "<html lang='ja'><head><title>一覧 | 食べログ</title></head><body>"
+        f'<div class="c-page-count">{count}</div>'
+        f'<div class="js-rstlist-info">{items}</div></body></html>'
+    )
+
+
+@pytest.mark.parametrize(
+    ("count", "listed", "kept"),
+    [
+        ("1~5 件を表示 / 全 5 件", 15, 5),  # others follow the matches
+        ("1~20 件を表示 / 全 98 件", 20, 20),  # a full page is unchanged
+        ("41~53 件を表示 / 全 53 件", 13, 13),  # a later page
+        ("21~40 件を表示 / 全 40 件", 12, 12),  # a range wider than the page lists
+        ("全 15 件", 15, 15),  # no range shown
+        ("5~1 件を表示 / 全 15 件", 15, 15),  # a range that runs backwards
+        ("0~3 件を表示 / 全 15 件", 15, 15),  # a range that starts before 1
+        ("1~5 件を表示 / 全 5 件".replace("~", "～"), 15, 5),  # full-width tilde
+        ("1~1,000 件を表示 / 全 1,200 件", 7, 7),  # thousands separator
+    ],
+)
+def test_restaurants_are_limited_to_the_pages_range(count: str, listed: int, kept: int) -> None:
+    results = parse_restaurant_list(ranged_page(count, listed))
+
+    assert len(results.restaurants) == kept
+    assert [r.id for r in results.restaurants] == [f"1300{n:04d}" for n in range(1, kept + 1)]
+
+
+def test_the_range_does_not_change_the_total_or_the_order() -> None:
+    results = parse_restaurant_list(ranged_page("1~3 件を表示 / 全 3 件", 8))
+
+    assert results.total == 3
+    assert [r.id for r in results.restaurants] == ["13000001", "13000002", "13000003"]
+
+
+def test_a_padded_list_page_keeps_only_the_matches() -> None:
+    results = parse_restaurant_list(fixture("padded"))
+    listed = LexborHTMLParser(fixture("padded").html).css(".js-rstlist-info .list-rst[data-rst-id]")
+
+    assert len(listed) == 15  # the page lists ten restaurants after its five matches
+    assert results.total == 5
+    assert [r.id for r in results.restaurants] == [f"1300000{n}" for n in range(1, 6)]
+    assert all("とんかつ" in r.genres for r in results.restaurants)
