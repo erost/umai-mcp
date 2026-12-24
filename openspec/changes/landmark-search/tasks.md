@@ -14,7 +14,7 @@
 ## 3. Resolution and search
 
 - [ ] 3.1 Resolve unknown names through the spot index, bounded and in order (`UMAI_MCP_LANDMARK_MAX_PAGES`), with alternatives for several or none
-- [ ] 3.2 Search around a landmark: its path, `PG` and the sort, the criteria it can't apply, the page past the end, the landmark named in the result
+- [ ] 3.2 Search around a landmark: its path, `PG` and the sort, the criteria it can't apply (genre, meal, budget) and the radius it rejects, the page past the end, the landmark named in the result
 - [ ] 3.3 `search_restaurants` and `find_locations`: the kinds, the codes, the descriptions
 - [ ] 3.4 Tests for every scenario, including the tool listing and the output schema
 

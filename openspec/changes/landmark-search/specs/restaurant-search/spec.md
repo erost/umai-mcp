@@ -33,8 +33,59 @@ A landmark search SHALL send the page as `PG=<n>` for page 2 and later, and the 
 - **THEN** it fails as an invalid query naming `page`
 
 ### Requirement: Criteria a landmark's page can't apply make the search partial
-A landmark search given a genre, meal, budget or radius SHALL NOT send them, and SHALL report the result as partial, with `criteria.requested` holding what was asked for and `criteria.applied` what the page reflects.
+A landmark search given a genre, meal or budget SHALL NOT send them, and SHALL report the result as partial, with `criteria.requested` holding what was asked for and `criteria.applied` what the page reflects. A radius is not one of them: a landmark is not a station, so a radius for it fails as an invalid query naming `radius`, as for any search with no station.
 
 #### Scenario: Genre around a landmark
 - **WHEN** a search around `S111538` gives genre `ramen`
 - **THEN** the page requested has no genre, `status` is `partial`, and `criteria.applied` has no genre
+
+#### Scenario: Radius around a landmark
+- **WHEN** a search around `S111538` gives radius 300
+- **THEN** no request is sent, and it fails as an invalid query whose fields are `["radius"]`
+
+## MODIFIED Requirements
+
+### Requirement: Searches take a page number
+A search SHALL take a page number, 1 by default, up to the configured maximum (`UMAI_MCP_SEARCH_MAX_PAGE`). Page 1 SHALL be requested as before, and page `N` from 2 SHALL be requested as the list path with a `/N/` segment after the genre, if any, before the query string; a landmark's page takes `PG=N` in its query string instead. A page that is not an integer from 1 up to the maximum SHALL fail as an invalid query naming `page`, before any request. Results hold 20 restaurants per page.
+
+#### Scenario: Next page with a genre
+- **GIVEN** a solver is configured
+- **WHEN** a search is made for udon in `tokyo` / `A1302` with page 2
+- **THEN** the page requested is `/tokyo/A1302/rstLst/udon/2/`
+
+#### Scenario: Next page without a genre
+- **GIVEN** a solver is configured
+- **WHEN** a search is made in `tokyo` / `A1302` with page 3 and sort `ranking`
+- **THEN** the page requested is `/tokyo/A1302/rstLst/3/?Srt=D&SrtT=rt&sort_mode=1`
+
+#### Scenario: Page 1 is the default
+- **WHEN** a search is made with no page, and again with page 1
+- **THEN** both request the same page, with no page segment
+
+#### Scenario: Page out of range
+- **WHEN** a search gives page 0, `-1`, `1.5` or a page above the maximum
+- **THEN** no request is sent, and it fails as an invalid query whose fields are `["page"]`
+
+#### Scenario: Page that does not exist
+- **GIVEN** a solver is configured
+- **WHEN** a search asks for a page the list page answers "not found" for, or that lists no restaurants
+- **THEN** it fails as an invalid query whose fields are `["page"]`, and the location stays in the catalogue
+
+#### Scenario: Next page of a landmark
+- **WHEN** a search is made around the spot `S111538` with page 2
+- **THEN** the page requested is `/tokyo/S7/S111538/?PG=2`, with no `/2/` segment
+
+### Requirement: One page of results is fetched per search
+A search SHALL fetch one page of results, the requested page, from the list page or, for page 1, the location's top page, through the server's tabelog.com access layer. It SHALL NOT fetch several pages in one call. A search given by codes SHALL send one request, or two when a challenged list page of page 1 falls back to the top page; only resolving a location name MAY send requests first, for suggestions and redirects and, for a landmark, spot index pages (within their own bound).
+
+#### Scenario: One request per search
+- **WHEN** a search by codes matches more restaurants than fit on one page
+- **THEN** exactly one page is fetched, and the result holds only the restaurants listed on it
+
+#### Scenario: Access errors pass through
+- **WHEN** fetching the search page fails with a network, upstream or not-found error
+- **THEN** the search fails with the same error the access layer raised
+
+#### Scenario: Another page is another call
+- **WHEN** a search is made for page 2
+- **THEN** exactly one page is fetched, the one for page 2, and page 1 is not requested

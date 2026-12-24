@@ -14,7 +14,7 @@ tabelog.com has its own landmark data, and research for this proposal (2026-12-2
 
 - **Landmarks are places**: a `spot` and a `premise` join the kinds of place. A name that the site's suggestions don't know is looked up among the prefecture's spots (exact match, like every other name), and the spots found are kept in the catalogue.
 - **Search around a landmark**: `search_restaurants` takes a landmark by name (`location`, with `kind` `spot` or `premise`) or by code, and fetches its page, with `page` and `sort`. The result names the landmark, and its nearest station when the page gives one.
-- **Filters it can't apply are reported**: genre, meal, budget and radius are not applied to a landmark's listing (they need the challenged list form). A search that asks for them is `partial`, as for any criterion the page can't apply; the model is told which.
+- **Filters it can't apply are reported**: genre, meal and budget are not applied to a landmark's listing (they need the challenged list form). A search that asks for them is `partial`, as for any criterion the page can't apply; the model is told which. A radius is rejected as an invalid query, since a landmark is not a station.
 - **A landmark with no entry**: the lookup fails as `location_not_found` with the nearest places it knows, so the model can suggest a station or an area.
 - **Behaviour changes for existing clients**: none that break. A name that matched nothing and now matches a landmark returns results instead of `location_not_found`.
 

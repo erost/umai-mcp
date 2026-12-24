@@ -46,7 +46,7 @@ An index scan is up to 13 categories of tens of pages, each request paced (3 s).
 
 ### D4. A landmark search takes page and sort, and reports the rest
 
-The landmark's plain page with `?PG=N` and the sort parameters is requested, so it needs no solver and never falls back. Genre, meal, budget and radius are criteria the page can't apply: they are requested and not applied, so the status is `partial` and `criteria.applied` shows what the results reflect. This is the existing partial mechanism, with no new field. Page 2 and later of a landmark behave as for other lists: a page past the end is an invalid `page`.
+The landmark's plain page with `?PG=N` and the sort parameters is requested, so it needs no solver and never falls back. Genre, meal and budget are criteria the page can't apply: they are requested and not applied, so the status is `partial` and `criteria.applied` shows what the results reflect. This is the existing partial mechanism, with no new field. A radius is not one of them: it is around a station, so for a landmark it fails as an invalid `radius`, as for any search with no station. Page 2 and later of a landmark behave as for other lists: a page past the end is an invalid `page`.
 
 ### D5. The path is built from the code and the prefecture
 

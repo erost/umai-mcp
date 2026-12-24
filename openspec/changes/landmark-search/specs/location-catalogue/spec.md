@@ -30,6 +30,31 @@ When a name resolves to nothing through the site's suggestions, and the kind is 
 - **WHEN** two spots in `tokyo` have the same name
 - **THEN** the name is ambiguous and both are the alternatives
 
+### Requirement: Premises are learnt from station pages
+When a station's page is fetched for a search and links premises near it, each premise SHALL be kept in the catalogue as a place of kind `premise`, with its code, its name and that station, in the station's prefecture. A premise that no fetched station page has linked SHALL NOT be known.
+
+#### Scenario: A premise near a station
+- **GIVEN** a station's page links the premise `P002691`
+- **WHEN** that station is searched
+- **THEN** the premise is kept in the catalogue under its prefecture, with that station, and resolving its name sends no request
+
+#### Scenario: A premise never linked
+- **WHEN** a premise's name is resolved and no station page linked it
+- **THEN** it fails as a place not found
+
+### Requirement: A landmark belongs to one prefecture
+A landmark's code SHALL be searched only under its own prefecture. When the catalogue knows the code under another prefecture, the search SHALL fail as an invalid query naming `location`, before any request. A code the catalogue does not know SHALL be sent as given.
+
+#### Scenario: A known spot under another prefecture
+- **GIVEN** the catalogue holds the spot `S111538` in `tokyo`
+- **WHEN** a search is made in `osaka` for `S111538`
+- **THEN** no request is sent, and it fails as an invalid query whose fields are `["location"]`
+
+#### Scenario: An unknown spot code
+- **GIVEN** the catalogue does not know `S999999`
+- **WHEN** a search is made in `tokyo` for `S999999`
+- **THEN** its page is requested as given
+
 ### Requirement: A landmark lookup is bounded
 One lookup SHALL fetch at most the configured number of spot index pages (default 12), the categories of the most visited places first. A name not found within that bound, or not on any index, SHALL fail as a place not found, with the alternatives the catalogue knows, and SHALL NOT be guessed.
 
@@ -54,3 +79,11 @@ Resolution SHALL accept an optional kind with a name: `prefecture`, `area`, `sub
 #### Scenario: A kind of landmark
 - **WHEN** a name is resolved with kind `premise` and no premise has been learnt with it
 - **THEN** it fails as a place not found, and no spot index page is requested
+
+### Requirement: Name resolution sends a bounded number of requests
+Resolving a name not in the cache SHALL send one suggestion request and at most three redirects, and for a landmark at most the spot index pages its own bound allows. When more than three suggestions match before the prefecture check, it SHALL report the name as ambiguous with those suggestions as alternatives, without redirecting any.
+
+#### Scenario: Many candidates
+- **GIVEN** five suggestions match a name in the requested prefecture before the prefecture check
+- **WHEN** the name is resolved
+- **THEN** only the suggestion request is sent, and the name is ambiguous with those five as alternatives
