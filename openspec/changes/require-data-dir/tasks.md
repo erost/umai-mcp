@@ -2,8 +2,8 @@
 
 ## 1. The check
 
-- [ ] 1.1 `main()` stops with a `ConfigurationError` naming `UMAI_MCP_DATA_DIR` and its purpose when `data_dir` is `None`; the entry point reports any `ConfigurationError` as one stderr line and a non-zero exit, no traceback, nothing on stdout
-- [ ] 1.2 Tests: no directory, a directory, an unwritable one, and that nothing reaches stdout
+- [ ] 1.1 `main()` stops with a `ConfigurationError` naming `UMAI_MCP_DATA_DIR` and its purpose when `data_dir` is `None`, reported as one stderr line and a non-zero exit, no traceback, nothing on stdout; `Settings` turns an empty or blank value into `None`
+- [ ] 1.2 Tests: no directory and an empty value, run through the entry point over both transports (stdio and streamable-http: one line, no traceback, nothing on stdout, nothing written in the working directory); a directory; an unwritable one stays as today
 
 ## 2. Settings, docs and tooling
 

@@ -9,7 +9,8 @@ The genre tree proposed in #74 is a crawl of 139 requests, kept for months. In m
 ## What Changes
 
 - **The data directory is required.** Without `UMAI_MCP_DATA_DIR` the server stops at startup with a configuration error that names the setting and what it is for. There is no default directory: the data never ends up in a place the user did not choose (maintainer, 2026-12-25).
-- An unwritable directory keeps stopping startup with the existing error.
+- An empty value counts as not set, so it can't turn into the working directory.
+- An unwritable directory keeps stopping startup with the existing error, as it is reported today.
 - The container image and `compose.yaml` already set it; nothing changes for them.
 - The README shows the setting as required, with examples for running from source and for an MCP client's own command.
 - `mise run run` gets a local data directory so development needs no setup.
