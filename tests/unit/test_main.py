@@ -92,4 +92,4 @@ def test_main_exits_before_building_the_server(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(SystemExit) as exit_info:
         entry.main()
 
-    assert exit_info.value.code == entry.CONFIGURATION_EXIT_STATUS
+    assert exit_info.value.code == entry.CONFIGURATION_ERROR_EXIT_STATUS
