@@ -24,6 +24,10 @@ only what the page's parser reads:
   Links that are not locations (facilities, landmarks) become `施設N`;
 - the `<title>` becomes a generic one, except on "page not found" pages.
 
+A raw `NAME.xml` is a map answer (`/xml/rstmap?…`): `tests/fixtures/xml/NAME.xml` keeps
+its total, genres, price bands and area codes, and generates everything else: names, ids,
+station names and coordinates (around a generated point, `MAP_CENTRE`).
+
 `--items` keeps only the first N restaurants (promoted entries stay),
 `--total` overrides the page's result count, `--seed` changes the random
 values and `--name` the name format (`{n}` is the restaurant's position).
@@ -41,13 +45,14 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from umai_mcp.tabelog.models import LocationKind, Prefecture
-from umai_mcp.tabelog.parsers import breadcrumb, restaurant_list, restaurant_page
+from umai_mcp.tabelog.parsers import breadcrumb, point_map, restaurant_list, restaurant_page
 from umai_mcp.tabelog.paths import kind_of, parse_location_href
 from umai_mcp.tabelog.text import normalize_text
 
 ROOT = Path(__file__).parents[1]
 RAW = ROOT / "tests" / "fixtures" / "raw"
 FIXTURES = ROOT / "tests" / "fixtures" / "html"
+MAP_FIXTURES = ROOT / "tests" / "fixtures" / "xml"
 
 KEPT_ATTRIBUTES = ("lang", "class", "data-rst-id")
 OWN_LOCATION_LINKS = (
@@ -81,6 +86,11 @@ ITEM_PARTS = tuple(
     for s in restaurant_list.SELECTORS
     if s not in {restaurant_list.PAGE_COUNT, restaurant_list.ITEMS}
 )
+MAP_CENTRE = (35.0, 139.0)
+"""Where a map fixture's restaurants are put: a generated point, not a real place."""
+MAP_SPREAD = (0.004, 0.005)
+"""How far, in degrees of latitude and longitude, from `MAP_CENTRE` they are put."""
+MAP_FIRST_ID = 13_000_000
 RESTAURANT_ID = re.compile(r"/\d{6,}/.*$")
 SHOWN_RANGE = re.compile(r"(\d+)\s*[~～]\s*(\d+)")
 TOTAL = re.compile(r"全\s*[\d,]+\s*件")
@@ -120,6 +130,46 @@ def synthesize(raw: str, options: Options) -> str:
         _restaurant_list(tree, options, edits)
         _locations(tree, edits)
     return _render(tree, edits)
+
+
+def synthesize_map(raw: str, options: Options) -> str:
+    """Return the synthetic fixture for a captured map answer (`/xml/rstmap?…`).
+
+    Only what `point_map` reads is kept. Names, ids and station names are generated,
+    coordinates are generated around `MAP_CENTRE`, ratings and review counts are random
+    (seeded); genres, price bands and the area codes in each page path are kept.
+    """
+    tree = LexborHTMLParser(raw)
+    info = tree.css_first(point_map.INFO)
+    cnt = info.attributes.get("cnt", "0") if info is not None else "0"
+    markers = tree.css(point_map.MARKER)[: options.items]
+    rng = random.Random(options.seed)  # noqa: S311 - fixture values, not security
+    count = options.total if options.total is not None else cnt
+    lines = [
+        '<?xml version="1.0" encoding="utf-8" ?>',
+        f"<{point_map.ROOT}>",
+        f'<{point_map.INFO} cnt="{count}" nextpg="" prevpg="" />',
+    ]
+    for n, marker in enumerate(markers, start=1):
+        source = marker.attributes
+        unrated = float(source.get("score") or 0) == 0
+        values = {
+            "id": str(MAP_FIRST_ID + n),
+            "rsturl": RESTAURANT_ID.sub(f"/{MAP_FIRST_ID + n}/", source.get("rsturl") or ""),
+            "rstname": options.name.format(n=n),
+            "rstcat": source.get("rstcat") or "",
+            "rvwcnt": "0" if unrated else str(rng.randint(1, 3000)),
+            "score": "0.0" if unrated else f"{rng.uniform(3.0, 4.0):.2f}",
+            "price_range1": source.get("price_range1") or "",
+            "price_range2": source.get("price_range2") or "",
+            "station_name": f"テスト{n}駅",
+            "lat": f"{MAP_CENTRE[0] + rng.uniform(-1, 1) * MAP_SPREAD[0]:.6f}",
+            "lng": f"{MAP_CENTRE[1] + rng.uniform(-1, 1) * MAP_SPREAD[1]:.6f}",
+        }
+        attributes = "".join(f' {name}="{html.escape(value)}"' for name, value in values.items())
+        lines.append(f"<{point_map.MARKER}{attributes} />")
+    lines.append(f"</{point_map.ROOT}>")
+    return "\n".join(lines) + "\n"
 
 
 def _locations(tree: LexborHTMLParser, edits: Edits) -> None:
@@ -323,7 +373,9 @@ def _attributes(node: LexborNode, edits: Edits) -> str:
 def main() -> None:
     """Parse the command line and write one synthetic fixture from its raw capture."""
     parser = argparse.ArgumentParser(description="Write a synthetic fixture from a raw capture.")
-    parser.add_argument("name", help="fixture name: reads tests/fixtures/raw/NAME.html")
+    parser.add_argument(
+        "name", help="fixture name: reads tests/fixtures/raw/NAME.html (or NAME.xml, a map answer)"
+    )
     add_options(parser)
     args = parser.parse_args()
     target = write_fixture(args.name, options_from(args))
@@ -349,7 +401,19 @@ def options_from(args: argparse.Namespace) -> Options:
 
 
 def write_fixture(name: str, options: Options) -> Path:
-    """Synthesize `tests/fixtures/html/NAME.html` from `tests/fixtures/raw/NAME.html`."""
+    """Synthesize a fixture from its raw capture.
+
+    `tests/fixtures/raw/NAME.xml` (a map answer) gives `tests/fixtures/xml/NAME.xml`;
+    `tests/fixtures/raw/NAME.html` gives `tests/fixtures/html/NAME.html`.
+    """
+    if (RAW / f"{name}.xml").exists():
+        target = MAP_FIXTURES / f"{name}.xml"
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(
+            synthesize_map((RAW / f"{name}.xml").read_text(encoding="utf-8"), options),
+            encoding="utf-8",
+        )
+        return target
     raw = (RAW / f"{name}.html").read_text(encoding="utf-8")
     target = FIXTURES / f"{name}.html"
     target.write_text(synthesize(raw, options), encoding="utf-8")

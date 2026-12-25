@@ -577,3 +577,82 @@ class SearchResults(BaseModel):
     """The restaurants on this page, in page order, without promoted entries."""
     location: Location | None = None
     """The searched location as the page's breadcrumb names it; `None` without one."""
+
+
+class PointSort(StrEnum):
+    """Result order of a search around a point: the two the map's endpoint is known to apply."""
+
+    STANDARD = "standard"
+    """The site's default order, its `trend`."""
+    RANKING = "ranking"
+
+
+class PointCategory(StrEnum):
+    """The coarse categories of the site's map search (`cat0`), each with its code."""
+
+    RESTAURANT = "restaurant"
+    RAMEN = "ramen"
+    CAFE_SWEETS = "cafe_sweets"
+    BAR = "bar"
+    RYOKAN = "ryokan"
+    OTHER = "other"
+
+    @property
+    def code(self) -> str:
+        """The `cat0` value: `RC`, `MC`, `SC`, `BC`, `YC` or `ZZ`."""
+        return POINT_CATEGORY_CODES[self]
+
+
+POINT_CATEGORY_CODES = {
+    PointCategory.RESTAURANT: "RC",
+    PointCategory.RAMEN: "MC",
+    PointCategory.CAFE_SWEETS: "SC",
+    PointCategory.BAR: "BC",
+    PointCategory.RYOKAN: "YC",
+    PointCategory.OTHER: "ZZ",
+}
+"""The map form's own category codes (checked 2026-12-25)."""
+
+
+class MapMarker(BaseModel):
+    """One restaurant of the map's answer: its summary and where it is."""
+
+    model_config = ConfigDict(frozen=True)
+
+    summary: RestaurantSummary
+    latitude: float
+    longitude: float
+
+
+class MapAnswer(BaseModel):
+    """The map's answer for one box and page: the total of the box and its markers in order."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    """The map path that was fetched: the snapped box, never the point searched."""
+    total: int
+    """How many restaurants the box holds in all, across every page."""
+    markers: tuple[MapMarker, ...]
+
+
+class NearbyRestaurant(RestaurantSummary):
+    """A restaurant of a search around a point: its summary and its distance from the point."""
+
+    distance_m: int
+    """Metres from the point searched, to the restaurant."""
+
+
+class PointSearchOutcome(BaseModel):
+    """A search around a point: the box's total and one page of its restaurants."""
+
+    model_config = ConfigDict(frozen=True)
+
+    total: int
+    """How many restaurants the area holds in all. The area is the box, which can reach
+    beyond the distance asked for."""
+    restaurants: tuple[NearbyRestaurant, ...]
+    """The restaurants on the requested page, in the site's order."""
+    page: int
+    last_page: int
+    """The highest page a search with these criteria can ask for."""

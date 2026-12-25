@@ -733,3 +733,62 @@ async def test_read_redirect_is_paced_and_not_cached() -> None:
 
     assert len(site.requests) == 2
     assert time.sleeps == [3.0]
+
+
+# --- fetch_map (search-around-point design D6) --------------------------------
+
+MAP_PATH = "/xml/rstmap?maxLat=35.005&minLat=34.995&maxLon=139.0075&minLon=138.9925&lst=20&pg=1"
+MAP_XML = '<markers><srchinfo cnt="0" nextpg="" prevpg="" /></markers>'
+
+
+@pytest.mark.anyio
+async def test_fetch_map_returns_the_answer_as_a_page_and_caches_it() -> None:
+    site = Recorder(ok(MAP_XML))
+
+    async with make_client(site) as client:
+        page = await client.fetch_map(MAP_PATH)
+        again = await client.fetch_map(MAP_PATH)
+
+    assert page.html == MAP_XML
+    assert page.path == MAP_PATH
+    assert again == page
+    [request] = site.requests  # the second call came from the cache
+    assert request.url.raw_path.decode() == MAP_PATH
+    assert request.headers["accept-language"] == "ja"
+
+
+@pytest.mark.anyio
+async def test_fetch_map_logs_only_the_path_it_was_given() -> None:
+    with capture_logs() as logs:
+        async with make_client(Recorder(ok(MAP_XML))) as client:
+            await client.fetch_map(MAP_PATH)
+
+    assert [entry["path"] for entry in logs if entry["event"] == "tabelog.fetch"] == [MAP_PATH]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [
+        (challenge(), ChallengeBlockedError),
+        (httpx2.Response(404, text=""), NotFoundError),
+        (httpx2.Response(503, text=""), UpstreamError),
+        (httpx2.ConnectError("down"), NetworkError),
+    ],
+)
+async def test_fetch_map_errors(
+    answer: httpx2.Response | Exception, error: type[Exception]
+) -> None:
+    async with make_client(Recorder(answer)) as client:
+        with pytest.raises(error):
+            await client.fetch_map(MAP_PATH)
+
+
+@pytest.mark.anyio
+async def test_fetch_map_challenge_is_not_retried_through_the_solver() -> None:
+    def solver(_request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError  # pragma: no cover - never called
+
+    async with make_client(Recorder(challenge()), solver=solver) as client:
+        with pytest.raises(ChallengeBlockedError):
+            await client.fetch_map(MAP_PATH)

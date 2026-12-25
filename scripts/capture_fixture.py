@@ -10,6 +10,9 @@ solver must be configured). The real page is saved, with `<script>`, `<style>`,
 tokens stripped, to `tests/fixtures/raw/NAME.html`. That folder is gitignored:
 real pages are never committed. `synthesize_fixture.py` then writes the
 committed fixture `tests/fixtures/html/NAME.html`; the options are its options.
+
+A PATH under `/xml/` is the map's answer (`/xml/rstmap?…`): it is saved as is to
+`tests/fixtures/raw/NAME.xml` and synthesized to `tests/fixtures/xml/NAME.xml`.
 """
 
 import argparse
@@ -40,13 +43,16 @@ def strip_page(html: str) -> str:
 
 
 async def capture(path: str, name: str) -> None:
-    """Fetch `path` and save it, stripped, as raw capture `name`."""
+    """Fetch `path` and save it as raw capture `name`: a page stripped, a map answer as is."""
     async with TabelogClient(Settings()) as client:
-        page = await client.fetch_page(path)
+        if path.startswith("/xml/"):
+            page = await client.fetch_map(path)
+            text, suffix = page.html, "xml"
+        else:
+            page = await client.fetch_page(path)
+            text, suffix = strip_page(page.html) + "\n", "html"
     await anyio.Path(RAW).mkdir(parents=True, exist_ok=True)
-    await anyio.Path(RAW / f"{name}.html").write_text(
-        strip_page(page.html) + "\n", encoding="utf-8"
-    )
+    await anyio.Path(RAW / f"{name}.{suffix}").write_text(text, encoding="utf-8")
 
 
 def main() -> None:

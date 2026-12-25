@@ -6,7 +6,7 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 > Not affiliated with, endorsed by or sponsored by Kakaku.com, Inc. or Tabelog.
 > 食べログ and Tabelog are trademarks of Kakaku.com, Inc.
 
-> Early stage: three tools so far, a restaurant search, a location lookup and a restaurant's details.
+> Early stage: four tools so far: a restaurant search, a search around coordinates, a location lookup and a restaurant's details.
 
 ## Tools
 
@@ -18,6 +18,8 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
   `prefecture=tokyo`, `location=恵比寿駅`, `genre=yakitori`, and the server searches
   `/tokyo/A1303/A130302/R1528/rstLst/yakitori/` (or, without a solver, 恵比寿駅's own page: see
   [Cloudflare challenges](#cloudflare-challenges)).
+- **`search_around_point`**: restaurants around coordinates: the user's position, a landmark, an
+  address. See [Around a point](#around-a-point).
 - **`find_locations`**: looks one place up by its Japanese name, or lists the areas of a
   prefecture, the sub-areas of an area or the stations of a sub-area (see
   [Finding locations](#finding-locations)).
@@ -79,6 +81,30 @@ client can ask the user which one they mean for an amount in between.
 `meal` and the budget are criteria, like the genre and the sort order: without a solver the server
 can't ask for them, serves the place's own page, and says so (`status: "partial"`, with the criteria
 asked for and those the results reflect).
+
+### Around a point
+
+`search_around_point` takes `latitude` and `longitude` in degrees and a `distance` in metres (100 to
+5000, 500 by default), and lists the restaurants around that point, 20 at a time, with the total.
+It has `page`, `sort` (`standard` or `ranking`), the dinner `budget_min` / `budget_max` (the bands
+above) and a broad `category` (`restaurant`, `ramen`, `cafe_sweets`, `bar`, `ryokan`, `other`). It has
+no genre and no lunch: use `search_restaurants` for those, and for a station, area or city by name.
+Each restaurant has its summary, as in `search_restaurants`, and `distance_m`: the metres from the
+point.
+
+The tool doesn't know where anyone is. For "near me" the model uses its host's location tool, if
+there is one, or asks you; for "near Tokyo Tower" it uses the coordinates it knows or looks up. Nothing
+is guessed.
+
+- **A box, not a circle.** The area searched is the circle's bounding box, so some restaurants lie
+  beyond `distance` (`distance_m` says by how much), and `total` counts the whole box.
+- **tabelog.com never sees your point.** It is sent only the box around the point, widened outward to
+  a grid of 0.0025° (about 250 m), so the request holds no coordinate you gave. The point is not
+  logged, cached, kept or put in an error either; distances are computed here, from the exact point.
+- A point with no restaurants, such as one outside Japan, gives a total of 0. A page past the last one
+  is an `invalid_query` naming `page`.
+- It reads the site's own map search, one request per search, with no solver. That endpoint is not a
+  documented API and may change; if it does the tool answers `tabelog_unavailable`.
 
 ### Place names
 

@@ -1,0 +1,151 @@
+# serializer version: 1
+# name: test_snapshot
+  dict({
+    'markers': tuple(
+      dict({
+        'latitude': 34.999365,
+        'longitude': 138.997589,
+        'summary': dict({
+          'awards': tuple(
+          ),
+          'closed_days': None,
+          'dinner_budget': '¥10,000~¥14,999',
+          'genres': tuple(
+            '寿司',
+            '海鮮',
+          ),
+          'id': '13000001',
+          'location': 'テスト1駅',
+          'lunch_budget': '¥4,000~¥4,999',
+          'name': 'Restaurant 1',
+          'rank': None,
+          'rating': 3.76,
+          'review_count': 1578,
+          'save_count': None,
+          'url': 'https://tabelog.com/tokyo/A1314/A131401/13000001/',
+        }),
+      }),
+      dict({
+        'latitude': 35.003346,
+        'longitude': 139.003299,
+        'summary': dict({
+          'awards': tuple(
+          ),
+          'closed_days': None,
+          'dinner_budget': '¥8,000~¥9,999',
+          'genres': tuple(
+            '焼肉',
+            'ホルモン',
+            '冷麺',
+          ),
+          'id': '13000002',
+          'location': 'テスト2駅',
+          'lunch_budget': '¥1,000~¥1,999',
+          'name': 'Restaurant 2',
+          'rank': None,
+          'rating': 3.49,
+          'review_count': 2095,
+          'save_count': None,
+          'url': 'https://tabelog.com/tokyo/A1314/A131401/13000002/',
+        }),
+      }),
+      dict({
+        'latitude': 35.003133,
+        'longitude': 138.997184,
+        'summary': dict({
+          'awards': tuple(
+          ),
+          'closed_days': None,
+          'dinner_budget': '¥20,000~¥29,999',
+          'genres': tuple(
+            '鉄板焼き',
+            'ステーキ',
+            '日本料理',
+          ),
+          'id': '13000003',
+          'location': 'テスト3駅',
+          'lunch_budget': '¥10,000~¥14,999',
+          'name': 'Restaurant 3',
+          'rank': None,
+          'rating': 3.36,
+          'review_count': 1953,
+          'save_count': None,
+          'url': 'https://tabelog.com/tokyo/A1314/A131401/13000003/',
+        }),
+      }),
+      dict({
+        'latitude': 35.002046,
+        'longitude': 139.001184,
+        'summary': dict({
+          'awards': tuple(
+          ),
+          'closed_days': None,
+          'dinner_budget': '¥10,000~¥14,999',
+          'genres': tuple(
+            '中華料理',
+            '飲茶・点心',
+          ),
+          'id': '13000004',
+          'location': 'テスト4駅',
+          'lunch_budget': '¥5,000~¥5,999',
+          'name': 'Restaurant 4',
+          'rank': None,
+          'rating': 3.28,
+          'review_count': 571,
+          'save_count': None,
+          'url': 'https://tabelog.com/tokyo/A1314/A131401/13000004/',
+        }),
+      }),
+      dict({
+        'latitude': 35.000261,
+        'longitude': 139.002052,
+        'summary': dict({
+          'awards': tuple(
+          ),
+          'closed_days': None,
+          'dinner_budget': '¥1,000~¥1,999',
+          'genres': tuple(
+            'アジア・エスニック',
+            'インドカレー',
+            '居酒屋',
+          ),
+          'id': '13000005',
+          'location': 'テスト5駅',
+          'lunch_budget': '¥1,000~¥1,999',
+          'name': 'Restaurant 5',
+          'rank': None,
+          'rating': 3.99,
+          'review_count': 1027,
+          'save_count': None,
+          'url': 'https://tabelog.com/tokyo/A1307/A130704/13000005/',
+        }),
+      }),
+      dict({
+        'latitude': 34.998481,
+        'longitude': 139.002298,
+        'summary': dict({
+          'awards': tuple(
+          ),
+          'closed_days': None,
+          'dinner_budget': '¥10,000~¥14,999',
+          'genres': tuple(
+            '居酒屋',
+            '日本料理',
+            '焼酎バー',
+          ),
+          'id': '13000006',
+          'location': 'テスト6駅',
+          'lunch_budget': None,
+          'name': 'Restaurant 6',
+          'rank': None,
+          'rating': 3.9,
+          'review_count': 2466,
+          'save_count': None,
+          'url': 'https://tabelog.com/tokyo/A1307/A130702/13000006/',
+        }),
+      }),
+    ),
+    'path': '/xml/rstmap?maxLat=35.005&minLat=34.995&maxLon=139.0075&minLon=138.9925&lst=20&pg=1',
+    'total': 265,
+  })
+# ---

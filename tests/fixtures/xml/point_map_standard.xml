@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<markers>
+<srchinfo cnt="265" nextpg="" prevpg="" />
+<marker id="13000001" rsturl="/tokyo/A1314/A131401/13000001/" rstname="Restaurant 1" rstcat="寿司、海鮮" rvwcnt="1578" score="3.76" price_range1="￥4,000～￥4,999" price_range2="￥10,000～￥14,999" station_name="テスト1駅" lat="34.999365" lng="138.997589" />
+<marker id="13000002" rsturl="/tokyo/A1314/A131401/13000002/" rstname="Restaurant 2" rstcat="焼肉、ホルモン、冷麺" rvwcnt="2095" score="3.49" price_range1="￥1,000～￥1,999" price_range2="￥8,000～￥9,999" station_name="テスト2駅" lat="35.003346" lng="139.003299" />
+<marker id="13000003" rsturl="/tokyo/A1314/A131401/13000003/" rstname="Restaurant 3" rstcat="鉄板焼き、ステーキ、日本料理" rvwcnt="1953" score="3.36" price_range1="￥10,000～￥14,999" price_range2="￥20,000～￥29,999" station_name="テスト3駅" lat="35.003133" lng="138.997184" />
+<marker id="13000004" rsturl="/tokyo/A1314/A131401/13000004/" rstname="Restaurant 4" rstcat="中華料理、飲茶・点心" rvwcnt="571" score="3.28" price_range1="￥5,000～￥5,999" price_range2="￥10,000～￥14,999" station_name="テスト4駅" lat="35.002046" lng="139.001184" />
+<marker id="13000005" rsturl="/tokyo/A1307/A130704/13000005/" rstname="Restaurant 5" rstcat="アジア・エスニック、インドカレー、居酒屋" rvwcnt="1027" score="3.99" price_range1="￥1,000～￥1,999" price_range2="￥1,000～￥1,999" station_name="テスト5駅" lat="35.000261" lng="139.002052" />
+<marker id="13000006" rsturl="/tokyo/A1307/A130702/13000006/" rstname="Restaurant 6" rstcat="居酒屋、日本料理、焼酎バー" rvwcnt="2466" score="3.90" price_range1="－" price_range2="￥10,000～￥14,999" station_name="テスト6駅" lat="34.998481" lng="139.002298" />
+</markers>

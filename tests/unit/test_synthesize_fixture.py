@@ -1,9 +1,10 @@
 import pytest
 from selectolax.lexbor import LexborHTMLParser
-from synthesize_fixture import Options, synthesize
+from synthesize_fixture import MAP_CENTRE, MAP_SPREAD, Options, synthesize, synthesize_map
 
 from umai_mcp.tabelog.models import Location, Page, Place, SearchResults
 from umai_mcp.tabelog.parsers.breadcrumb import read_breadcrumb
+from umai_mcp.tabelog.parsers.point_map import parse_point_map
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 from umai_mcp.tabelog.parsers.restaurant_page import parse_restaurant_page
 
@@ -320,3 +321,65 @@ def test_restaurant_page_keeps_short_closing_days_and_the_name_format() -> None:
     parsed = parse_restaurant_page(Page(path="/p/", url="u", html=fixture, fetched_via="solver"))
     assert parsed.name == "Shop 1"
     assert parsed.details.closed_days == "月・火"
+
+
+# --- map answers (search-around-point) ------------------------------------------
+
+REAL_MAP = (
+    '<?xml version="1.0" encoding="utf-8" ?>\n<markers>\n'
+    '<srchinfo cnt="265" nextpg="次の20件" prevpg="" />\n'
+    '<marker id="13150230" holiday="" icon="/images/map/x.png" lat="35.655361948724725" '
+    'lng="139.74218967414012" rsturl="/tokyo/A1314/A131401/13150230/" '
+    'rvwlst_url="/tokyo/A1314/A131401/13150230/dtlrvwlst/" rstname="本物の店" '
+    'rstcat="インド料理、バル" rvwcnt="274" score="3.45" price_range2="￥3,000～￥3,999" '
+    'price_range1="￥1,000～￥1,999" station_name="赤羽橋、麻布十番" '
+    'image_url="https://tblg.k-img.com/real.jpg" pickup_user="本物のユーザー" />\n'
+    '<marker id="13000002" lat="35.66" lng="139.75" rsturl="/tokyo/A1314/A131401/13000002/" '
+    'rstname="別の店" rstcat="居酒屋" rvwcnt="0" score="0.0" price_range1="－" '
+    'price_range2="－" station_name="本物駅" />\n'
+    "</markers>\n"
+)
+
+
+def test_a_map_answer_keeps_what_the_parser_reads_with_generated_values() -> None:
+    fixture = synthesize_map(REAL_MAP, Options())
+
+    for real in (
+        "本物",
+        "13150230",
+        "35.6553",
+        "139.7421",
+        "赤羽橋",
+        "pickup",
+        "image_url",
+        "icon",
+    ):
+        assert real not in fixture
+    result = parse_point_map(
+        Page(path="/xml/rstmap?x", url="https://tabelog.com/x", html=fixture, fetched_via="direct")
+    )
+    assert result.total == 265
+    first, second = result.markers
+    assert (first.summary.name, first.summary.id) == ("Restaurant 1", "13000001")
+    assert first.summary.url == "https://tabelog.com/tokyo/A1314/A131401/13000001/"
+    assert first.summary.genres == ("インド料理", "バル")
+    assert first.summary.dinner_budget == "¥3,000~¥3,999"
+    assert first.summary.location == "テスト1駅"
+    assert (second.summary.rating, second.summary.lunch_budget) == (None, None)  # kept as missing
+    for marker in result.markers:
+        assert abs(marker.latitude - MAP_CENTRE[0]) <= MAP_SPREAD[0]
+        assert abs(marker.longitude - MAP_CENTRE[1]) <= MAP_SPREAD[1]
+
+
+def test_map_options_and_seed() -> None:
+    first = synthesize_map(REAL_MAP, Options(items=1, total=7, name="Shop {n}"))
+
+    assert 'cnt="7"' in first
+    assert first.count("<marker ") == 1
+    assert 'rstname="Shop 1"' in first
+    assert synthesize_map(REAL_MAP, Options(seed=1)) == synthesize_map(REAL_MAP, Options(seed=1))
+    assert synthesize_map(REAL_MAP, Options(seed=1)) != synthesize_map(REAL_MAP, Options(seed=2))
+
+
+def test_an_answer_with_no_count_is_synthesized_as_empty() -> None:
+    assert 'cnt="0"' in synthesize_map("<markers></markers>", Options())
