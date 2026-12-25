@@ -235,7 +235,9 @@ def test_metres_between_two_points() -> None:
 # --- validation ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", [200, -90.5, math.nan, math.inf, "35.6", None, True, [35.0]])
+@pytest.mark.parametrize(
+    "value", [200, -90.5, math.nan, math.inf, "35.6", None, True, [35.0], 10**400, -(10**400)]
+)
 def test_a_latitude_that_is_not_one_is_rejected_without_its_value(value: object) -> None:
     with pytest.raises(InvalidQueryError) as caught:
         parse_coordinate(value, "latitude", 90)
