@@ -122,6 +122,10 @@ async def test_the_description_says_where_coordinates_come_from_and_what_the_res
         "`search_restaurants`",
         "`distance_m`",
         "beyond",
+        "not nearest first",
+        "dense area",
+        "`distance` 100",
+        "offer the user a wider distance",
     ):
         assert words in description
     for word in ("cloudflare", "solver", "challenge", "captcha"):

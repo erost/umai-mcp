@@ -96,8 +96,13 @@ The tool doesn't know where anyone is. For "near me" the model uses its host's l
 there is one, or asks you; for "near Tokyo Tower" it uses the coordinates it knows or looks up. Nothing
 is guessed.
 
-- **A box, not a circle.** The area searched is the circle's bounding box, so some restaurants lie
-  beyond `distance` (`distance_m` says by how much), and `total` counts the whole box.
+- **A box, not a circle, and not nearest first.** The area searched is the circle's bounding box,
+  widened to the grid below: at 500 m about 1.4 × 1.1 km (1.5 km², against the circle's 0.8 km²), at
+  100 m about 450 × 560 m. Some restaurants lie beyond `distance` (`distance_m` says by how much),
+  `total` counts the whole box, and the restaurants come in the site's own order, not by distance.
+  In a dense area the total is in the hundreds or thousands (500 m around a big station: several
+  thousand), so the tool's description tells the model to start with 100 m and offer a wider distance
+  if too few restaurants come back. Sorting by distance and cutting to the exact circle are not done.
 - **tabelog.com never sees your point.** It is sent only the box around the point, widened outward to
   a grid of 0.0025° (about 250 m), so the request holds no coordinate you gave. The point is not
   logged, cached, kept or put in an error either; distances are computed here, from the exact point.

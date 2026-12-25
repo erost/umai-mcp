@@ -132,8 +132,8 @@ The `search_around_point` description SHALL say that it searches around any coor
 - **THEN** the description of `search_around_point` names a location tool, a named place's coordinates, asking the user and widening `distance`
 
 ### Requirement: The tool description states what the results are
-The `search_around_point` description SHALL tell the model to use `search_restaurants` for a station, area or city by name, that restaurants may lie beyond `distance` with `distance_m` saying how far, and SHALL name no challenge handling, Cloudflare or solver.
+The `search_around_point` description SHALL tell the model to use `search_restaurants` for a station, area or city by name, that restaurants may lie beyond `distance` with `distance_m` saying how far and are not in distance order, and to start with `distance` 100 in a dense area and offer a wider distance when too few restaurants come back. It SHALL name no challenge handling, Cloudflare or solver.
 
 #### Scenario: The description's limits
 - **WHEN** the tools are listed
-- **THEN** the description of `search_around_point` names `search_restaurants`, `distance_m` and "beyond", and has none of `Cloudflare`, `solver` or `challenge`
+- **THEN** the description of `search_around_point` names `search_restaurants`, `distance_m`, "beyond", "nearest first", "dense" and `distance` 100, and has none of `Cloudflare`, `solver` or `challenge`
