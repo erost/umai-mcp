@@ -110,9 +110,12 @@ def parse_coordinate(value: object, field: str, limit: int) -> float:
 
     The error holds the field and never the value: it would be a coordinate.
     """
-    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
-        number = float(value)
-        if -limit <= number <= limit:
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        try:
+            number = float(value)
+        except OverflowError:  # an integer too large for a float is not a coordinate
+            number = math.nan
+        if math.isfinite(number) and -limit <= number <= limit:
             return number
     msg = f"{field} must be a number from -{limit} to {limit}"
     raise InvalidQueryError(WHAT, msg, fields=(field,))

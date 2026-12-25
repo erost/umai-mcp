@@ -169,6 +169,8 @@ async def test_the_site_is_sent_only_the_snapped_area() -> None:
         ({"latitude": 200, "longitude": 139.0}, ["latitude"]),
         ({"latitude": 35.0, "longitude": "139.0"}, ["longitude"]),
         ({"latitude": True, "longitude": 139.0}, ["latitude"]),
+        ({"latitude": 10**400, "longitude": 139.0}, ["latitude"]),
+        ({"latitude": 35.0, "longitude": -(10**400)}, ["longitude"]),
         ({"latitude": 35.0, "longitude": 139.0, "distance": 50}, ["distance"]),
         ({"latitude": 35.0, "longitude": 139.0, "page": 0}, ["page"]),
         ({"latitude": 35.0, "longitude": 139.0, "budget_min": 4500}, ["budget_min"]),
