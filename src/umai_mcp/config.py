@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, HttpUrl, model_validator
+from pydantic import Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 type Transport = Literal["stdio", "streamable-http"]
@@ -87,7 +87,8 @@ class Settings(BaseSettings):
     data_dir: Path | None = None
     """Directory for data kept across restarts (the location catalogue).
 
-    Unset keeps it in memory only. The container image sets `/data`.
+    Required by the server: the entry point stops without it (`require_data_dir`).
+    An empty value counts as unset. The container image sets `/data`.
     """
 
     catalogue_max_age: float = Field(default=2_592_000.0, ge=0)
@@ -96,6 +97,14 @@ class Settings(BaseSettings):
     After that, it is fetched again when a lookup needs it. `0` makes every
     list stale, so the catalogue never rejects a search locally.
     """
+
+    @field_validator("data_dir", mode="before")
+    @classmethod
+    def _empty_data_dir_is_unset(cls, value: object) -> object:
+        """Read an empty or blank value as unset: it would otherwise be the working directory."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @model_validator(mode="after")
     def _solver_settings_agree(self) -> Self:
@@ -106,3 +115,18 @@ class Settings(BaseSettings):
             msg = "solver_url is set but solver_mode is 'off'; set the mode too"
             raise ValueError(msg)
         return self
+
+
+def require_data_dir(settings: Settings) -> Path:
+    """Return the data directory, or raise `ConfigurationError` when it is not set.
+
+    The server keeps what it learns there across restarts; there is no default, so
+    the data never lands in a place the user did not choose.
+    """
+    if settings.data_dir is None:
+        msg = (
+            "UMAI_MCP_DATA_DIR is required: set it to a directory where the server keeps "
+            "what it learns across restarts (the container image uses /data)"
+        )
+        raise ConfigurationError(msg)
+    return settings.data_dir
