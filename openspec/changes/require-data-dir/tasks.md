@@ -1,0 +1,13 @@
+# Tasks
+
+## 1. The check
+
+- [ ] 1.1 `main()` stops with a `ConfigurationError` naming `UMAI_MCP_DATA_DIR` and its purpose when `data_dir` is `None`; the entry point reports any `ConfigurationError` as one stderr line and a non-zero exit, no traceback, nothing on stdout
+- [ ] 1.2 Tests: no directory, a directory, an unwritable one, and that nothing reaches stdout
+
+## 2. Settings, docs and tooling
+
+- [ ] 2.1 `config.py`: the setting's description says it is required
+- [ ] 2.2 README: the settings table (required, no default; `/data` in the image) and the run examples for source and for an MCP client's command
+- [ ] 2.3 `mise.toml`: `mise run run` uses a local, git-ignored data directory; AGENTS.md if it describes the optional mode
+- [ ] 2.4 Check that `docker:smoke` and `compose:config` still pass without changes
