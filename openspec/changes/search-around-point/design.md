@@ -20,6 +20,8 @@ The box is built on integer grid units, clamped to ±90 and ±180, and checked t
 
 Cutting the box to a circle would make pages uneven (a page of 20 would drop the corners) and force the total to come from fetching everything. So the whole snapped box is the area: `total` is the site's count for it, pages are the site's pages, and each restaurant has `distance_m`, computed from the exact point with an equirectangular approximation (exact enough under 10 km). The description tells the model that results may lie beyond `distance`. Sorting by distance is out of scope: it would need every page of the box.
 
+How coarse that is (measured 2026-12-25 at latitude 35.66): the box is 452 × 557 m at 100 m, 1,357 × 1,113 m (1.5 km²) at 500 m and 2,261 × 2,226 m at 1,000 m, against a circle of 0.79 km² at 500 m; the restaurants come in the site's own order, so page 1 around Tokyo Tower held nothing nearer than 353 m, and a 500 m box held 553 restaurants there, 2,577 at Shibuya Station and 3,513 at Shinjuku Station. Decision (maintainer, 2026-12-25): no distance order and no exact circle; the description tells the model to start with the smallest distance, 100 m, in a dense area and to offer a wider one when too few restaurants come back, and the default stays 500 m.
+
 ## D5. Only what the endpoint is known to apply
 
 Sort: standard (`trend`) and ranking (`rt`); the others are rejected as invalid. Budget: the dinner bands. Category: the six coarse ones. Genre slugs and lunch are not offered, instead of being accepted and not applied, so there is no `partial` here. A later change can add them once their parameters are known.

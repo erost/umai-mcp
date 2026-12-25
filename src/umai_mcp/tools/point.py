@@ -35,11 +35,14 @@ A station, an area or a city by name is better searched with `search_restaurants
 also takes a genre. This tool takes `category` (a broad kind of place) and the dinner
 budget, but no genre or lunch. `sort` is `standard` or `ranking`.
 
-The area searched is a little larger than the circle, so some restaurants lie beyond
-`distance`: `distance_m` says how far each is, and the `total` counts the whole area. A
-point with no restaurants, such as one outside Japan, gives a total of 0. Results come 20
-at a time, `page` 1 first; ask for the next page, in another call, only when the user
-wants more.
+The area searched is larger than the circle, so some restaurants lie beyond `distance`:
+`distance_m` says how far each is, and `total` counts the whole area. At 500 m the area is
+about 1.4 by 1.1 km. The restaurants are in the site's own order (a mix of popularity and
+recency, or `ranking`), not nearest first. In a dense area, such as central Tokyo or a big
+station, the total runs to hundreds or thousands: start with `distance` 100, the smallest,
+and if too few restaurants come back, offer the user a wider distance. A point with no
+restaurants, such as one outside Japan, gives a total of 0. Results come 20 at a time,
+`page` 1 first; ask for the next page, in another call, only when the user wants more.
 
 Errors are a JSON object with an `error` code: `invalid_query` (with the `fields` at
 fault, e.g. a `page` that does not exist), `tabelog_unreachable`, `tabelog_unavailable` or
