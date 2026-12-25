@@ -14,7 +14,7 @@ The server SHALL provide a tool `search_around_point` taking `latitude` and `lon
 - **THEN** the result has total 0 and no restaurants, and it is not an error
 
 ### Requirement: Restaurants have the fields of a search result
-A restaurant SHALL have, when the map shows them, its rating, review count, genres, dinner budget, lunch budget and nearest station, named as in `search_restaurants`' results. Values the map shows as missing (a `-` budget, a rating of 0 with no reviews, an empty station) SHALL be returned as absent. Text SHALL be NFKC-normalised.
+A restaurant SHALL be the same summary model as `search_restaurants`' results, with `distance_m` added. The map's rating, review count, genres, dinner budget and lunch budget fill the same fields, and its station text fills `location`, with no distance; what the map does not give SHALL be absent, and so SHALL values it shows as missing (a `-` budget, a rating of 0 with no reviews). Text SHALL be NFKC-normalised.
 
 #### Scenario: Missing values
 - **WHEN** a restaurant's marker has a `-` budget and a score of 0.0 with no reviews
@@ -74,7 +74,7 @@ A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranki
 
 #### Scenario: A page past the end
 - **WHEN** a search asks for page 30 of an area with 265 restaurants
-- **THEN** page 30 lists nothing, page 1 of the area is then requested, and it fails as an invalid query whose fields are `["page"]`
+- **THEN** page 30 lists nothing, page 1 of the same search is then requested, and it fails as an invalid query whose fields are `["page"]`
 
 #### Scenario: Page 2 of a filtered search with no matches
 - **WHEN** a search with category `ramen` asks for page 2 of an area that has restaurants but no ramen
@@ -107,7 +107,7 @@ A search MAY take a `category`, which SHALL be sent as `cat0`: `restaurant` `RC`
 - **THEN** no request is sent, and it fails as an invalid query whose fields are `["category"]`
 
 ### Requirement: Listed restaurants are remembered for their details
-A successful search SHALL keep each restaurant it lists, with a summary of what the map gives (name, page, rating, review count, genres, budget bands and nearest station; the rest absent), as the requirement "Searched restaurants are remembered for their details" says for `search_restaurants`, so that `get_restaurant_details` can return it when its page cannot be retrieved. A failed search SHALL remember nothing.
+A successful search SHALL keep each restaurant it lists, with its search result summary (the fields the map does not give absent), as the requirement "Searched restaurants are remembered for their details" says for `search_restaurants`, so that `get_restaurant_details` can return it when its page cannot be retrieved. A failed search SHALL remember nothing.
 
 #### Scenario: Details of a restaurant first seen around a point
 - **WHEN** a search around a point lists restaurant `13009310`
