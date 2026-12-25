@@ -222,6 +222,23 @@ class TabelogClient:
         challenge is never retried through the solver, which returns pages, not data.
         Raises `ParseError` when the body is not JSON.
         """
+        page = await self._fetch_answer(path)
+        try:
+            return json.loads(page.html)
+        except ValueError as error:
+            raise ParseError(path, "tabelog.com answered with something other than JSON") from error
+
+    async def fetch_map(self, path: str) -> Page:
+        """Fetch the map's XML answer, e.g. `/xml/rstmap?maxLat=…` (`search-around-point` D6).
+
+        Same pacing, cache, robots.txt and challenge detection as `fetch_json`; the answer's
+        text is in the page's `html`. The path is logged and cached as given, so it must hold
+        no more than the area the caller means the site to see.
+        """
+        return await self._fetch_answer(path)
+
+    async def _fetch_answer(self, path: str) -> Page:
+        """Fetch an answer that is data, not a page: no solver retry, cached by path."""
         validate_path(path)
         page = self._cached(path)
         if page is None:
@@ -234,10 +251,7 @@ class TabelogClient:
                         path=path, url=str(response.url), html=response.text, fetched_via="direct"
                     )
             self._remember(page)
-        try:
-            return json.loads(page.html)
-        except ValueError as error:
-            raise ParseError(path, "tabelog.com answered with something other than JSON") from error
+        return page
 
     async def read_redirect(self, path: str) -> str:
         """Request `path`, expecting a redirect, and return its target's location path.

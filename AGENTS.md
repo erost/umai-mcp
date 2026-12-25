@@ -46,11 +46,13 @@ src/umai_mcp/
     search.py     search_restaurants
     locations.py  find_locations
     restaurant_details.py  get_restaurant_details
+    point.py      search_around_point
   tabelog/
     client.py   the only module that does network I/O (TabelogClient)
     errors.py   typed errors (TabelogError and subclasses): fetch, query, parse
     models.py   pydantic domain models (Page, SearchQuery, Location, SearchResults, ...)
     search.py   restaurant search: query -> list path -> results, with the catalogue (run_search)
+    point.py    search around a point: coordinates -> snapped box -> the map's answer -> results
     restaurants.py      one restaurant by id: ref parsing, the id's redirect, RestaurantMemory, get_restaurant
     catalogue.py        LocationCatalogue: learns, keeps and lists locations (JSON lists via the client)
     locations_api.py    the JSON location lists: which one a level needs, and readers (no I/O)
@@ -61,10 +63,12 @@ src/umai_mcp/
     parsers/    pure functions: HTML -> models, no I/O
       restaurant_list.py   list page (`…/rstLst/…`) -> SearchResults
       breadcrumb.py        the location breadcrumb, read by restaurant_list
+      point_map.py         the map's XML answer (`/xml/rstmap?…`) -> MapAnswer
       restaurant_page.py   restaurant page (`/<prefecture>/<area>/<sub-area>/<id>/`) -> RestaurantPage
 tests/
   unit/         fast, offline (the default run)
   fixtures/html synthetic pages (real structure, generated values)
+  fixtures/xml  synthetic map answers (real structure, generated names, ids and coordinates)
   fixtures/json synthetic JSON answers (suggestions, location lists): real shapes and codes, generated names
   fixtures/raw  real captures, gitignored: never committed
   live/         marked `live`, hits tabelog.com, opt-in (`-m live`)
@@ -72,7 +76,7 @@ scripts/        dev/CI helpers: image smoke test, capture_fixture.py + synthesiz
 compose.yaml    the server over Streamable HTTP
 ```
 
-- Tools reach tabelog.com only through `TabelogClient` (via the server lifespan context): `fetch_page` for pages, `fetch_json` for the JSON location lists and suggestions, `read_redirect` for the search form's redirect. It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere. Search paths are built only by `tabelog/search.py` from a validated `SearchQuery`. Location list paths are built only by `tabelog/locations_api.py`.
+- Tools reach tabelog.com only through `TabelogClient` (via the server lifespan context): `fetch_page` for pages, `fetch_json` for the JSON location lists and suggestions, `fetch_map` for the map's XML answer, `read_redirect` for the search form's redirect. It keeps pages Japanese, paces and caches requests, honours robots.txt and handles Cloudflare challenges; never build URLs or HTTP clients elsewhere. Search paths are built only by `tabelog/search.py` from a validated `SearchQuery`, map paths only by `tabelog/point.py`. Location list paths are built only by `tabelog/locations_api.py`.
 - Dependencies point one way: `tools → tabelog`. Nothing in `tabelog/` imports from `tools/` or `server.py`.
 - Every parser ships with an HTML fixture in `tests/fixtures/html/` and a syrupy snapshot test. Fixtures are synthetic: capture with `scripts/capture_fixture.py`, which keeps the real page in the gitignored `tests/fixtures/raw/` and writes a fixture with only what the parser reads and generated names, ids and numbers (`scripts/synthesize_fixture.py`). Never commit a real tabelog.com page, and never save fixtures from a browser. A new parser exports its selectors as `SELECTORS` and gets a synthesis step in `synthesize_fixture.py`. Readers of JSON answers (`locations_api.py`, `resolver.py`) are not HTML parsers: they get hand-written synthetic fixtures in `tests/fixtures/json/`, with generated names, and a test that no fixture holds a real answer.
 - Never write to stdout: with the stdio transport it carries the JSON-RPC stream.

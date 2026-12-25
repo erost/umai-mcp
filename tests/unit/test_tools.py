@@ -152,7 +152,12 @@ async def test_both_tools_are_listed_with_enum_schemas() -> None:
     async with Client(create_server(Settings())) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
 
-    assert set(tools) == {"search_restaurants", "find_locations", "get_restaurant_details"}
+    assert set(tools) == {
+        "search_restaurants",
+        "find_locations",
+        "get_restaurant_details",
+        "search_around_point",
+    }
     search = tools["search_restaurants"]
     assert "恵比寿駅" in (search.description or "")
     schema = str(search.input_schema)

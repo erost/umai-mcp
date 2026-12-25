@@ -14,7 +14,7 @@ It is undocumented, used by the site's own page and not a published API. It may 
 
 A position is private. The box sent is the circle's bounding box, widened outward to the grid of 0.0025° (about 275 m in latitude, 225 m in longitude at Tokyo's latitude), so the request path holds only grid values. The client logs paths and keeps its cache by path, so logs and cache hold the grid area, never the point. The exact point lives only in the arguments of the search and in the distances it computes. The tool's errors and logs name fields, never values.
 
-The box is built on integer grid units, clamped to ±90 and ±180, and checked to have each minimum below its maximum before it is sent: the site answers an inverted or out-of-range box with every restaurant it has, which would pass for a valid result. Near a pole the longitude half-width (distance over the cosine of the latitude) is capped at 180°.
+The box is built on integer grid units, clamped to ±90 and ±180, and checked to have each minimum below its maximum before it is sent: the site answers an inverted or out-of-range box with every restaurant it has, which would pass for a valid result. Near a pole the longitude half-width (distance over the cosine of the latitude) reaches 180°, and the box then spans every longitude.
 
 ## D4. The area is the box, not the circle
 
@@ -22,7 +22,9 @@ Cutting the box to a circle would make pages uneven (a page of 20 would drop the
 
 ## D5. Only what the endpoint is known to apply
 
-Sort: standard (`trend`) and ranking (`rt`); the others are rejected as invalid. Budget: the dinner bands. Category: the six coarse ones. Genre slugs and lunch are not offered, instead of being accepted and not applied, so there is no `partial` here. A later change can add them once their parameters are known (task 1.1).
+Sort: standard (`trend`) and ranking (`rt`); the others are rejected as invalid. Budget: the dinner bands. Category: the six coarse ones. Genre slugs and lunch are not offered, instead of being accepted and not applied, so there is no `partial` here. A later change can add them once their parameters are known.
+
+Task 1.1 checked what else the endpoint applies (2026-12-25, plain requests): `SrtT=rvcn` (review count) and `SrtT=nod` (new open) change the order, and `SrtT=rtl` is the lunch ranking, so those sorts could be offered; the lunch budget filter works with `RdoCosTp=1` (63 of 265 in the sample box against 265 unfiltered), but `LunchFlg=1` changes nothing, so "open for lunch" has no parameter found; a page far past the end (`pg=2000`, 100 per answer) answers empty, so there is no page cap to respect beyond the server's own. The sub-genre codes come from the page's own list, `/xml/list_category1?Cat=<cat0>&type=search` (for `MC`: `MC01`, ラーメン・つけ麺), and work as `cat1` (`cat0=MC&cat1=MC01` gave the same 6 restaurants as `cat0=MC` in the sample box); deeper levels were not traced. Mapping them to the server's genre slugs would be a change of its own. None of these is in this change; they are candidates for a later one.
 
 ## D6. Access
 

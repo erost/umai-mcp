@@ -24,7 +24,12 @@ STDIO_SECONDS = 60
 STOP_SECONDS = 5
 SIGKILL_EXIT = 137
 NAME_PREFIX = f"umai-mcp-smoke-{os.getpid()}"
-EXPECTED_TOOLS = ["find_locations", "get_restaurant_details", "search_restaurants"]
+EXPECTED_TOOLS = [
+    "find_locations",
+    "get_restaurant_details",
+    "search_around_point",
+    "search_restaurants",
+]
 CATALOGUE = "/data/catalogue.sqlite3"
 
 
