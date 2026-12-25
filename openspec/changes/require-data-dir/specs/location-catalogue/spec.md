@@ -15,7 +15,7 @@ The server SHALL require `UMAI_MCP_DATA_DIR`, SHALL store the catalogue in that 
 #### Scenario: No data directory
 - **GIVEN** `UMAI_MCP_DATA_DIR` is not set
 - **WHEN** the server starts
-- **THEN** startup fails with a configuration error that names `UMAI_MCP_DATA_DIR` and says it is where what the server learns is kept, and nothing is written to stdout
+- **THEN** startup fails with a configuration error that names `UMAI_MCP_DATA_DIR` and says it is where what the server learns is kept, as one line on stderr with no traceback on both the stdio and streamable-http transports, and nothing is written to stdout
 
 #### Scenario: An empty data directory setting
 - **GIVEN** `UMAI_MCP_DATA_DIR` is set to an empty value
