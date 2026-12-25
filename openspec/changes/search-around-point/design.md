@@ -42,8 +42,10 @@ The tool takes a point and does not care whose it is: the user's, or a place's. 
 
 ## D10. Empty pages
 
-A page past the end and an empty area both answer `cnt="0"`. For page 1 that is the empty result. For page 2 or later the search asks for page 1 of the same area, one more request and only in this case, to tell them apart: an area with restaurants makes it an invalid `page`, as for `search_restaurants`; an empty one stays an empty result.
+A page past the end and an empty area both answer `cnt="0"`. For page 1 that is the empty result. For page 2 or later the search asks for page 1 of the same search (the same box, sort, budget and category), one more request and only in this case, to tell them apart: a search with restaurants makes it an invalid `page`, as for `search_restaurants`; one with none stays an empty result. Dropping the filters would call a filtered search with no matches an invalid page.
 
 ## D11. Details memory
 
-The restaurants listed are kept in the same memory as `search_restaurants`' (summaries, replaced by later searches), so `get_restaurant_details` has its fallback for a restaurant first seen here. The map gives fewer fields than a list page (no save count, closed days, rank or awards): those are absent, and the nearest station is its name without a distance.
+The restaurants listed are kept in the same memory as `search_restaurants`' (summaries, replaced by later searches), so `get_restaurant_details` has its fallback for a restaurant first seen here. The marker's two price bands are lunch (the first) and dinner (the second): checked on 2026-12-25, a dinner budget filter of ¥3,000 to ¥4,000 returned only markers whose second band is `￥3,000～￥3,999`. A missing value shows as `－`, a score of 0.0 with no reviews, or an empty station, and is returned as absent, as on list pages.
+
+The map gives fewer fields than a list page (no save count, closed days, rank or awards): those are absent, and the nearest station is its name without a distance.

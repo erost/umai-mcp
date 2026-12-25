@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A tool searches around a point
-The server SHALL provide a tool `search_around_point` taking `latitude` and `longitude` in degrees and a `distance` in metres, an integer from 100 to 5000, 500 by default. It SHALL return the total of the area searched, the restaurants of one page, and `last_page`. Each restaurant SHALL hold its id, name, page URL, rating, review count, genres, budget bands, nearest station and `distance_m`, the metres from the given point.
+The server SHALL provide a tool `search_around_point` taking `latitude` and `longitude` in degrees and a `distance` in metres, an integer from 100 to 5000, 500 by default. It SHALL return the total of the area searched, the restaurants of one page, and `last_page`. Each restaurant SHALL hold its id, name, page URL and `distance_m`, the metres from the given point, and the fields of the next requirement.
 
 #### Scenario: Around Tokyo Tower
 - **WHEN** a search is made at latitude 35.6586, longitude 139.7454 with the default distance
@@ -12,6 +12,17 @@ The server SHALL provide a tool `search_around_point` taking `latitude` and `lon
 #### Scenario: A point with no restaurants
 - **WHEN** a search is made at a valid point outside Japan
 - **THEN** the result has total 0 and no restaurants, and it is not an error
+
+### Requirement: Restaurants have the fields of a search result
+A restaurant SHALL have, when the map shows them, its rating, review count, genres, dinner budget, lunch budget and nearest station, named as in `search_restaurants`' results. Values the map shows as missing (a `-` budget, a rating of 0 with no reviews, an empty station) SHALL be returned as absent. Text SHALL be NFKC-normalised.
+
+#### Scenario: Missing values
+- **WHEN** a restaurant's marker has a `-` budget and a score of 0.0 with no reviews
+- **THEN** its budgets and rating are absent, not `-` or 0
+
+#### Scenario: The two budgets
+- **WHEN** a marker's second price band is `￥3,000～￥3,999`
+- **THEN** it is the restaurant's dinner budget, and the first band is its lunch budget
 
 ### Requirement: Coordinates and distance are validated
 A latitude that is not a finite number from -90 to 90, a longitude that is not a finite number from -180 to 180, a distance that is not an integer from 100 to 5000, or a page that is not a positive integer SHALL fail as an invalid query naming that argument, before any request.
@@ -51,7 +62,7 @@ The exact latitude and longitude SHALL NOT appear in any log line, error text, c
 - **THEN** the error text holds no coordinate
 
 ### Requirement: Nearby results take a page and a sort
-A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranking`, sent as the site's `trend` and `rt` order; another sort SHALL fail as an invalid query naming `sort`. Pages hold 20 restaurants. A page of 2 or later that lists nothing SHALL be checked against page 1 of the same area: it fails as an invalid query naming `page` when the area has restaurants, and is an empty result when it has none.
+A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranking`, sent as the site's `trend` and `rt` order; another sort SHALL fail as an invalid query naming `sort`. Pages hold 20 restaurants. A page of 2 or later that lists nothing SHALL be checked against page 1 of the same search (same box, sort, budget and category): it fails as an invalid query naming `page` when that has restaurants, and is an empty result when it has none.
 
 #### Scenario: Ranking
 - **WHEN** a search is made with sort `ranking`
@@ -64,6 +75,10 @@ A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranki
 #### Scenario: A page past the end
 - **WHEN** a search asks for page 30 of an area with 265 restaurants
 - **THEN** page 30 lists nothing, page 1 of the area is then requested, and it fails as an invalid query whose fields are `["page"]`
+
+#### Scenario: Page 2 of a filtered search with no matches
+- **WHEN** a search with category `ramen` asks for page 2 of an area that has restaurants but no ramen
+- **THEN** page 1 of the same search, with the category, is requested, and it returns total 0 and no restaurants, not an error
 
 #### Scenario: Page 2 of an empty area
 - **WHEN** a search asks for page 2 of an area with no restaurants
