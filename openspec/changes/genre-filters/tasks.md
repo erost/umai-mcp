@@ -15,7 +15,7 @@
 - [ ] 2.1 `UMAI_MCP_GENRE_MODE` (`startup` or `lazy`, no `off`), `UMAI_MCP_GENRE_MAX_AGE` (180 days) and `UMAI_MCP_GENRE_RETRY_INTERVAL` (1,800 s, not lower) in `Settings`
 - [ ] 2.2 The crawl: breadth-first, one request at a time, saved per list, resumable, one at a time; started from the lifespan in `startup` mode and by the first genre use in `lazy` mode
 - [ ] 2.3 Refresh of a stale list in the background; replace only on success
-- [ ] 2.4 A failed list is skipped, marked failed in memory with its kind and time, logged, and the crawl goes on; nothing retries it on its own; a genre use fetches only the lists not stored whose failure is older than the retry interval (a start always crawls); completeness is the six broad lists and every list they lead to stored (a stale one counts)
+- [ ] 2.4 A failed list is skipped, marked failed in memory with its kind and time, logged, and the crawl goes on; nothing retries it on its own; a genre use fetches only the lists not stored or stale whose failure is older than the retry interval (a start always crawls); completeness is the six broad lists and every list they lead to stored (a stale one counts)
 - [ ] 2.5 Tests with a mock transport for the order, the resume after an interruption, the modes, the ages, the failure and its retry
 
 ## 3. Resolution and tools
