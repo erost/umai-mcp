@@ -2,7 +2,7 @@
 
 ## 0. Blocked
 
-- [ ] 0.1 `require-data-dir` (#76) is implemented and merged; this change does not start before
+- [x] 0.1 `require-data-dir` (#76) is implemented and merged; this change does not start before
 
 ## 1. Reader and store
 
@@ -15,13 +15,14 @@
 - [ ] 2.1 `UMAI_MCP_GENRE_MODE` (`startup` or `lazy`, no `off`) and `UMAI_MCP_GENRE_MAX_AGE` (180 days) in `Settings`
 - [ ] 2.2 The crawl: breadth-first, one request at a time, saved per list, resumable, one at a time; started from the lifespan in `startup` mode and by the first genre use in `lazy` mode
 - [ ] 2.3 Refresh of a stale list in the background; replace only on success
-- [ ] 2.4 Tests with a mock transport for the order, the resume after an interruption, the modes and the ages
+- [ ] 2.4 A failed fetch stops the crawl, is recorded by kind and is tried again at the next start or genre use, not within an hour; completeness is every reachable list stored (a stale one counts)
+- [ ] 2.5 Tests with a mock transport for the order, the resume after an interruption, the modes, the ages, the failure and its retry
 
 ## 3. Resolution and tools
 
-- [ ] 3.1 Resolution: NFKC exact match, the shallowest node of a name down one branch, ambiguity across branches, `genres_loading` while incomplete
-- [ ] 3.2 `search_around_point`: `genre`, the codes of its level, the category it sets, the disagreement error, the three errors, and the `note` of a stale list
-- [ ] 3.3 `tools/genres.py`: `list_genres`, its description and the incomplete-list message; `server.py` registers it
+- [ ] 3.1 Resolution: NFKC exact match, the shallowest node of a name down one branch, ambiguity across branches, `genres_loading` while incomplete, the failure's kind when the last crawl failed
+- [ ] 3.2 `search_around_point`: `genre`, the codes of its level, the category it sets, the disagreement error, the three errors, the page-2 check with the genre, and the `note` of a stale list
+- [ ] 3.3 `tools/genres.py`: `list_genres` (a name in two branches listed for each), its description and the incomplete-list message; `server.py` registers it
 - [ ] 3.4 Descriptions: `search_around_point` (list_genres, overlap, the 1,200 limit) and `list_genres`, with no solver or challenge wording
 - [ ] 3.5 Tests for every scenario, including the tool listing (five tools)
 
