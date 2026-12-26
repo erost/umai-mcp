@@ -21,7 +21,7 @@ The crawl SHALL read the category lists level by level, the 6 broad ones, then e
 - **THEN** it is found, though the tree is not complete
 
 ### Requirement: The crawl starts by the configured mode
-`UMAI_MCP_GENRE_MODE` SHALL be `startup` (the default) or `lazy`; any other value, including `off`, SHALL be a configuration error. In `startup` mode the crawl SHALL start in the background when the server starts and a list is missing or older than the maximum age. In `lazy` mode it SHALL start at the first genre search or `list_genres` call that finds a list missing or stale, and at most one crawl SHALL run at a time.
+`UMAI_MCP_GENRE_MODE` SHALL be `startup` (the default) or `lazy`; any other value, including `off`, SHALL be a configuration error. In `startup` mode the crawl SHALL start in the background when the server starts and a list is missing or older than the maximum age, whatever happened before the start. In `lazy` mode it SHALL start at the first genre search or `list_genres` call that finds a list missing or stale, and at most one crawl SHALL run at a time.
 
 #### Scenario: Startup mode
 - **GIVEN** the mode is `startup` and no list is stored
@@ -67,25 +67,37 @@ A genre name SHALL be matched exactly after NFKC normalisation. A name on severa
 - **THEN** it is ambiguous, with both nodes and their parents
 
 ### Requirement: A failed fetch stops the crawl and is tried again
-Every list SHALL be fetched through the client, with its pacing, cache and robots.txt check. A fetch that fails SHALL stop the crawl, keep the stored lists and be recorded as `tabelog_blocked` (a challenge), `tabelog_unreachable` (the network) or `tabelog_unavailable` (an unreadable answer). A new crawl SHALL start at a genre search or `list_genres` call that finds the tree incomplete, and at the next start in `startup` mode, but not within one hour of the last.
+Every list SHALL be fetched through the client, with its pacing, cache and robots.txt check. A fetch that fails SHALL stop the crawl, keep the stored lists and be recorded as `tabelog_blocked` (a challenge), `tabelog_unreachable` (the network) or `tabelog_unavailable` (an unreadable answer).
 
 #### Scenario: A list fails
 - **GIVEN** the crawl has stored the broad lists
 - **WHEN** the fetch of a level-1 list is answered with a challenge
 - **THEN** the crawl stops, the stored lists are kept, and the failure is recorded as `tabelog_blocked`
 
+### Requirement: A failed crawl is tried again by use, not at once
+A genre search or `list_genres` call that finds the tree incomplete SHALL start a new crawl, but not within `UMAI_MCP_GENRE_RETRY_INTERVAL` seconds (default 3,600) of the last failed crawl of this process; a server start has no such failure. A value that is not a number above 0 SHALL be a configuration error.
+
 #### Scenario: Tried again
-- **GIVEN** the last crawl stopped on a failure more than an hour ago
+- **GIVEN** the last crawl stopped on a failure more than the retry interval ago
 - **WHEN** a genre search or `list_genres` call finds the tree incomplete
 - **THEN** a crawl starts and fetches only the lists not stored
 
 #### Scenario: Not tried again at once
-- **GIVEN** the last crawl stopped on a failure 10 minutes ago
+- **GIVEN** the retry interval is 3,600 seconds and the last crawl stopped on a failure 10 minutes ago
 - **WHEN** a genre search finds the tree incomplete
 - **THEN** no crawl starts
 
+#### Scenario: A restart after a failure
+- **GIVEN** the mode is `startup` and the last crawl stopped on a failure 10 minutes before the server was stopped
+- **WHEN** the server starts again
+- **THEN** the crawl starts at once
+
+#### Scenario: The interval is a setting
+- **WHEN** `UMAI_MCP_GENRE_RETRY_INTERVAL` is `0` or not a number
+- **THEN** startup fails with a configuration error naming it
+
 ### Requirement: The tree is complete when all its lists are stored
-The tree SHALL be complete when every list that a stored list leads to is stored; a stale list counts as stored. A name found in no stored list SHALL fail as `genres_loading` while the tree is incomplete and the last crawl did not fail, as the kind of that failure when it did, and as not found once the tree is complete.
+The tree SHALL be complete when the six broad lists are stored and every list that a stored list leads to is stored; a stale list counts as stored. A name found in no stored list SHALL fail as `genres_loading` while the tree is incomplete and the last crawl did not fail, as the kind of that failure when it did, and as not found once the tree is complete.
 
 #### Scenario: A name not stored, crawl running
 - **WHEN** a name is in no stored list and the tree is incomplete
@@ -95,6 +107,11 @@ The tree SHALL be complete when every list that a stored list leads to is stored
 - **GIVEN** the last crawl stopped with `tabelog_blocked`
 - **WHEN** a name is in no stored list
 - **THEN** it fails as `tabelog_blocked`, not as `genres_loading`
+
+#### Scenario: Nothing stored, crawl failed
+- **GIVEN** the first crawl of a fresh install failed on its first request with `tabelog_blocked`
+- **WHEN** any genre is looked up
+- **THEN** it fails as `tabelog_blocked`, and the tree is not complete
 
 #### Scenario: A name not stored, tree complete
 - **WHEN** a name is in no stored list and the tree is complete
@@ -106,7 +123,7 @@ The server SHALL provide a tool `list_genres` with no argument. It SHALL return 
 #### Scenario: Listing the genres
 - **GIVEN** the tree has been learnt
 - **WHEN** `list_genres` is called
-- **THEN** it returns each name once with its parent, and no request is sent
+- **THEN** it returns every stored genre with its parent, a name in two branches once for each, and no request is sent
 
 #### Scenario: A name in two branches
 - **GIVEN** a name is on nodes of two branches
