@@ -30,3 +30,4 @@
 
 - [ ] 4.1 README: `genre`, `list_genres`, the three settings, the first-run crawl and its traffic, overlap and the 1,200 limit; AGENTS.md layout; `scripts/smoke.py` expects five tools
 - [ ] 4.2 Live test (opt-in): the crawl reads a list at each level without a solver, a genre narrows a real box, and an unknown code is ignored by the site
+- [ ] 4.3 Metrics (`prometheus-metrics`, #80, PR #81), whichever is implemented second adds the link: the crawl's task marks its reads `genre_crawl`, the `genres` store is in the store sizes, and `umai_mcp_genre_tree_complete` is exposed; if that change is not implemented yet, this item waits for it
