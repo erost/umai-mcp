@@ -513,6 +513,7 @@ async def test_the_point_description_routes_and_states_its_limits() -> None:
         "`radius`",
         "`review_count`",
         "`new_open`",
+        "from 100 to 5000 metres",
         "not a circle",
         "beyond `distance`",
         "not nearest first",

@@ -34,7 +34,8 @@ coordinates are only approximate, widen `distance` to cover the error.
 
 A name on tabelog.com's place tree (a station, an area, a city or a town) is better
 searched with `search_restaurants`, which also has lunch (`meal`), a station `radius` and
-the `review_count` and `new_open` sorts: this tool has none of them. When the user gives
+the `review_count` and `new_open` sorts: this tool has none of them, and its `distance`
+runs from 100 to 5000 metres. When the user gives
 such a name only as "near" them and both searches fit, ask whether to search the place
 tree or the coordinates; a landmark, an address or a shop needs no question. A search
 moved here from `search_restaurants` is a box around the point: tell the user it is not a
