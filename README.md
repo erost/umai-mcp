@@ -6,6 +6,11 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 > Not affiliated with, endorsed by or sponsored by Kakaku.com, Inc. or Tabelog.
 > 食べログ and Tabelog are trademarks of Kakaku.com, Inc.
 
+> [!IMPORTANT]
+> A personal, non-commercial project, for one person looking up restaurants through their own MCP
+> client. Do not run it as a shared or commercial service, or to redistribute tabelog.com's data:
+> see [Scope and fair use](#scope-and-fair-use).
+
 > Early stage: five tools so far: a restaurant search, a search around coordinates, the genres that search takes, a location lookup and a restaurant's details.
 
 ## Tools
@@ -495,7 +500,7 @@ See [AGENTS.md](AGENTS.md) for the stack, conventions and all tasks.
 1. In a pull request, bump `version` in `pyproject.toml` and add its section to [`CHANGELOG.md`](CHANGELOG.md), then merge it.
 2. Optionally dry-run the checks first: `TAG=v0.1.0 COMMIT=origin/main mise run release:verify`.
 3. Tag the merge commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-4. The `release` workflow verifies the tag, builds and smoke-tests the image for each platform, and only then publishes it to GHCR.
+4. The `release` workflow verifies the tag (including that `CHANGELOG.md` has its section), builds and smoke-tests the image for each platform, publishes it to GHCR, and then creates the GitHub Release with the changelog section as its notes.
 
 ## License
 

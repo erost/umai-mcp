@@ -23,6 +23,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: mise run release:verify
+      - run: mise run release:notes > /dev/null # fails when CHANGELOG.md has no section for the tag
       - run: mise run check
 
   publish:
@@ -70,3 +71,27 @@ jobs:
           PUSH: "true"
       # Check the image as published (tag vX.Y.Z -> image X.Y.Z).
       - run: IMAGE="ghcr.io/erost/umai-mcp:${GITHUB_REF_NAME#v}" mise run docker:smoke
+
+  # The GitHub Release, only once the image is published and checked. The only job that
+  # can write to the repository, and it runs no build.
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: OUT="$RUNNER_TEMP/notes.md" mise run release:notes
+      - name: Create the release unless it exists (a re-run, or one made by hand)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME exists: nothing to do"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi

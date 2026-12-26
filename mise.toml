@@ -94,6 +94,30 @@ fi
 echo "release:verify: $tag ok ($commit on $branch)"
 '''
 
+[tasks."release:notes"]
+description = "Write the release notes of TAG/GITHUB_REF_NAME from CHANGELOG.md to OUT (default stdout); fail when its section is missing"
+run = '''
+set -eu
+tag="${TAG:-${GITHUB_REF_NAME:-}}"
+if [ -z "$tag" ]; then
+  echo "release:notes: set TAG (or GITHUB_REF_NAME in CI)" >&2; exit 1
+fi
+version="${tag#v}"
+minor="${version%.*}"
+notes="$(awk -v heading="## [$version]" '
+  index($0, heading) == 1 { found = 1; next }
+  found && (/^## \[/ || /^\[[^]]+\]:/) { exit }
+  found { print }
+' CHANGELOG.md | sed '/./,$!d')"
+if [ -z "$notes" ]; then
+  echo "release:notes: no section for $version in CHANGELOG.md" >&2; exit 1
+fi
+{
+  printf '%s\n\n' "$notes"
+  printf '### Image\n\n`ghcr.io/erost/umai-mcp:%s` and `:%s` (linux/amd64 and linux/arm64). There is no `latest` tag.\n' "$version" "$minor"
+} > "${OUT:-/dev/stdout}"
+'''
+
 [tasks."docker:publish"]
 description = "Build the multi-arch image with attestations; push to GHCR only when PUSH=true"
 run = '''
