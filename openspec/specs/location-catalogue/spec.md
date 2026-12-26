@@ -25,8 +25,8 @@ Each learnt location SHALL have a kind (area, sub-area or station), its code, it
 - **WHEN** the catalogue learns station `R1157` (上野駅) from the station list of sub-area `A131101`, which it learnt from the sub-area list of area `A1311`
 - **THEN** its parent is the sub-area `A131101` and that sub-area's parent is the area `A1311`
 
-### Requirement: Catalogue survives restarts when a data directory is set
-When `UMAI_MCP_DATA_DIR` is set, the catalogue SHALL be stored in that directory and SHALL be reloaded from it at startup. When it is not set, the catalogue SHALL be kept in memory only. Startup SHALL fail with a configuration error when the directory is set but cannot be created or written.
+### Requirement: A data directory is required and the catalogue survives restarts
+The server SHALL require `UMAI_MCP_DATA_DIR`, SHALL store the catalogue in that directory and SHALL reload it from there at startup. Startup SHALL fail with a configuration error that names the setting and what it is for when it is not set or is empty, and with one naming it when the directory cannot be created or written. There SHALL be no default directory.
 
 #### Scenario: Restart keeps learnt locations
 - **GIVEN** `UMAI_MCP_DATA_DIR` is set and the catalogue has learnt area `A1311`
@@ -35,8 +35,13 @@ When `UMAI_MCP_DATA_DIR` is set, the catalogue SHALL be stored in that directory
 
 #### Scenario: No data directory
 - **GIVEN** `UMAI_MCP_DATA_DIR` is not set
-- **WHEN** the server learns locations and is restarted
-- **THEN** only the 47 prefectures are known
+- **WHEN** the server starts
+- **THEN** startup fails with a configuration error that names `UMAI_MCP_DATA_DIR` and says it is where what the server learns is kept, as one line on stderr with no traceback on both the stdio and streamable-http transports, and nothing is written to stdout
+
+#### Scenario: An empty data directory setting
+- **GIVEN** `UMAI_MCP_DATA_DIR` is set to an empty value
+- **WHEN** the server starts
+- **THEN** it fails as if the setting were not set, and nothing is written in the working directory
 
 #### Scenario: Unwritable data directory
 - **WHEN** the server starts with `UMAI_MCP_DATA_DIR` pointing to a directory it cannot write
