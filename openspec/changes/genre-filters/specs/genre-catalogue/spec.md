@@ -21,7 +21,7 @@ The crawl SHALL read the category lists level by level, the 6 broad ones, then e
 - **THEN** it is found, though the tree is not complete
 
 ### Requirement: The crawl starts by the configured mode
-`UMAI_MCP_GENRE_MODE` SHALL be `startup` (the default) or `lazy`; any other value, including `off`, SHALL be a configuration error. In `startup` mode the crawl SHALL start in the background when the server starts and a list is missing or older than the maximum age, whatever happened before the start. In `lazy` mode it SHALL start at the first genre search or `list_genres` call that finds a list missing or stale, and at most one crawl SHALL run at a time.
+`UMAI_MCP_GENRE_MODE` SHALL be `startup` (the default) or `lazy`; any other value, including `off`, SHALL be a configuration error. In `startup` mode the crawl SHALL start in the background when the server starts and a list is missing or stale. In `lazy` mode it SHALL start at the first genre search or `list_genres` call that finds a list missing or stale, subject to the retry interval below, and one crawl at most SHALL run at a time.
 
 #### Scenario: Startup mode
 - **GIVEN** the mode is `startup` and no list is stored
@@ -43,7 +43,7 @@ The crawl SHALL read the category lists level by level, the 6 broad ones, then e
 - **THEN** startup fails with a configuration error naming `UMAI_MCP_GENRE_MODE`
 
 ### Requirement: Lists age one by one and a stale tree is still used
-Each list SHALL be kept for `UMAI_MCP_GENRE_MAX_AGE` seconds (default 180 days) from the time it was fetched; using a genre SHALL NOT renew it. A stale list SHALL still be used, and SHALL be fetched again in the background; the old list SHALL be replaced only when the new one is read. A crawl that stops SHALL leave the stored lists in place, and the next one SHALL fetch only the missing or stale lists.
+Each list SHALL be kept for `UMAI_MCP_GENRE_MAX_AGE` seconds (default 180 days) from the time it was fetched; using a genre SHALL NOT renew it. A stale list SHALL still be used, and SHALL be fetched again in the background, unless its last refresh failed less than the retry interval ago; the old list SHALL be replaced only when the new one is read. A crawl that ends SHALL leave the stored lists in place, and the next one SHALL fetch only the lists missing or stale.
 
 #### Scenario: Stale list
 - **GIVEN** a stored list is older than the maximum age
@@ -85,17 +85,22 @@ Every list SHALL be fetched through the client, with its pacing, cache and robot
 - **THEN** no request is sent to tabelog.com
 
 ### Requirement: Failed lists are tried again only by use, not at once
-A genre search or `list_genres` call that finds the tree incomplete SHALL start a crawl of the lists not stored, except those whose last failure is less than `UMAI_MCP_GENRE_RETRY_INTERVAL` seconds old (default and minimum 1,800); a server start has no failures. A smaller value or one that is not a number SHALL be a configuration error.
+A genre search or `list_genres` call that finds a list not stored or stale SHALL start a crawl of those lists, except those whose last failure is less than `UMAI_MCP_GENRE_RETRY_INTERVAL` seconds old (default and minimum 1,800); a server start has no failures. A smaller value or one that is not a number SHALL be a configuration error.
 
 #### Scenario: Only the failed list is tried again
 - **GIVEN** one level-1 list failed more than the retry interval ago and every other list is stored
-- **WHEN** a genre search or `list_genres` call finds the tree incomplete
-- **THEN** a crawl starts that fetches that list and the lists below it, and no stored list
+- **WHEN** a genre search or `list_genres` call finds a list not stored
+- **THEN** a crawl starts that fetches that list and the lists below it, and no list that is stored and fresh
 
 #### Scenario: Only the lists that are due
 - **GIVEN** the retry interval is 1,800 seconds, and two lists failed, 10 minutes ago and 40 minutes ago
 - **WHEN** a genre search finds the tree incomplete
 - **THEN** only the list that failed 40 minutes ago is fetched
+
+#### Scenario: A stale list that failed to refresh
+- **GIVEN** a stored list is stale, and its refresh failed 10 minutes ago with a retry interval of 1,800 seconds
+- **WHEN** a genre from it is used
+- **THEN** the genre is resolved from the stored list, and no request is sent; after 40 minutes the refresh is tried again
 
 #### Scenario: Not tried again at once
 - **GIVEN** the retry interval is 1,800 seconds and the only failed list failed 10 minutes ago
