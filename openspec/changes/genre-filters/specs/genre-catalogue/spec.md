@@ -21,17 +21,22 @@ The crawl SHALL read the category lists level by level, the 6 broad ones, then e
 - **THEN** it is found, though the tree is not complete
 
 ### Requirement: The crawl starts by the configured mode
-`UMAI_MCP_GENRE_MODE` SHALL be `startup` (the default) or `lazy`; any other value, including `off`, SHALL be a configuration error. In `startup` mode the crawl SHALL start in the background when the server starts and a list is missing or older than the maximum age. In `lazy` mode it SHALL start at the first genre search or `list_genres` call that finds one, and at most one crawl SHALL run at a time.
+`UMAI_MCP_GENRE_MODE` SHALL be `startup` (the default) or `lazy`; any other value, including `off`, SHALL be a configuration error. In `startup` mode the crawl SHALL start in the background when the server starts and a list is missing or older than the maximum age. In `lazy` mode it SHALL start at the first genre search or `list_genres` call that finds a list missing or stale, and at most one crawl SHALL run at a time.
 
 #### Scenario: Startup mode
 - **GIVEN** the mode is `startup` and no list is stored
 - **WHEN** the server starts
 - **THEN** the crawl starts in the background and tools answer meanwhile
 
-#### Scenario: Lazy mode
-- **GIVEN** the mode is `lazy`
-- **WHEN** the server starts, and then `list_genres` is called
-- **THEN** no request is sent at start, and the call starts the crawl
+#### Scenario: Lazy mode at start
+- **GIVEN** the mode is `lazy` and no list is stored
+- **WHEN** the server starts
+- **THEN** no request is sent
+
+#### Scenario: Lazy mode at the first use
+- **GIVEN** the mode is `lazy` and no list is stored
+- **WHEN** `list_genres` is called
+- **THEN** the crawl starts in the background, and the call answers `genres_loading`
 
 #### Scenario: A mode that does not exist
 - **WHEN** the mode is `off`
@@ -51,7 +56,7 @@ Each list SHALL be kept for `UMAI_MCP_GENRE_MAX_AGE` seconds (default 180 days) 
 - **THEN** the lists already stored are kept and only the others are fetched
 
 ### Requirement: Names resolve exactly, one genre per name down a branch
-A genre name SHALL be matched exactly after NFKC normalisation. A name on several nodes of one branch (such as 寿司 at level 2 and level 3) SHALL be one genre, the shallowest node. A name on nodes of different branches SHALL be ambiguous. A name found in no stored list SHALL be `genres_loading` while the crawl is incomplete and not found once it is complete.
+A genre name SHALL be matched exactly after NFKC normalisation. A name on several nodes of one branch (such as 寿司 at level 2 and level 3) SHALL be one genre, the shallowest node. A name on nodes of different branches SHALL be ambiguous.
 
 #### Scenario: A name repeated down a branch
 - **WHEN** the name 寿司 is looked up
@@ -61,21 +66,59 @@ A genre name SHALL be matched exactly after NFKC normalisation. A name on severa
 - **WHEN** a name is on nodes in two different branches
 - **THEN** it is ambiguous, with both nodes and their parents
 
-#### Scenario: A name not stored
+### Requirement: A failed fetch stops the crawl and is tried again
+Every list SHALL be fetched through the client, with its pacing, cache and robots.txt check. A fetch that fails SHALL stop the crawl, keep the stored lists and be recorded as `tabelog_blocked` (a challenge), `tabelog_unreachable` (the network) or `tabelog_unavailable` (an unreadable answer). A new crawl SHALL start at a genre search or `list_genres` call that finds the tree incomplete, and at the next start in `startup` mode, but not within one hour of the last.
+
+#### Scenario: A list fails
+- **GIVEN** the crawl has stored the broad lists
+- **WHEN** the fetch of a level-1 list is answered with a challenge
+- **THEN** the crawl stops, the stored lists are kept, and the failure is recorded as `tabelog_blocked`
+
+#### Scenario: Tried again
+- **GIVEN** the last crawl stopped on a failure more than an hour ago
+- **WHEN** a genre search or `list_genres` call finds the tree incomplete
+- **THEN** a crawl starts and fetches only the lists not stored
+
+#### Scenario: Not tried again at once
+- **GIVEN** the last crawl stopped on a failure 10 minutes ago
+- **WHEN** a genre search finds the tree incomplete
+- **THEN** no crawl starts
+
+### Requirement: The tree is complete when all its lists are stored
+The tree SHALL be complete when every list that a stored list leads to is stored; a stale list counts as stored. A name found in no stored list SHALL fail as `genres_loading` while the tree is incomplete and the last crawl did not fail, as the kind of that failure when it did, and as not found once the tree is complete.
+
+#### Scenario: A name not stored, crawl running
+- **WHEN** a name is in no stored list and the tree is incomplete
+- **THEN** it is `genres_loading`
+
+#### Scenario: A name not stored, crawl failed
+- **GIVEN** the last crawl stopped with `tabelog_blocked`
 - **WHEN** a name is in no stored list
-- **THEN** it is `genres_loading` while the crawl is incomplete, and not found when it is complete
+- **THEN** it fails as `tabelog_blocked`, not as `genres_loading`
+
+#### Scenario: A name not stored, tree complete
+- **WHEN** a name is in no stored list and the tree is complete
+- **THEN** it is not found
 
 ### Requirement: A tool lists the genres
-The server SHALL provide a tool `list_genres` with no argument. It SHALL return every stored genre name once, with its parent and without codes, and SHALL send no request to tabelog.com. While the crawl is incomplete it SHALL say so, and how far it has got; with nothing stored it SHALL fail as `genres_loading`. Its description SHALL say it is only for the `genre` of `search_around_point`, that `search_restaurants` takes its own slugs, and that one call per conversation is enough.
+The server SHALL provide a tool `list_genres` with no argument. It SHALL return every stored genre with its parent and without codes, a name on nodes of different branches once for each, with its own parent, and SHALL send no request to tabelog.com. While the crawl is incomplete it SHALL say so, and how far it has got; with nothing stored it SHALL fail as `genres_loading`.
 
 #### Scenario: Listing the genres
 - **GIVEN** the tree has been learnt
 - **WHEN** `list_genres` is called
 - **THEN** it returns each name once with its parent, and no request is sent
 
+#### Scenario: A name in two branches
+- **GIVEN** a name is on nodes of two branches
+- **WHEN** `list_genres` is called
+- **THEN** the name is listed twice, each with its own parent
+
 #### Scenario: Listing during the crawl
 - **WHEN** it is called and only part of the tree is stored
 - **THEN** it returns the names stored and says the list is incomplete and how far the crawl has got
+
+### Requirement: The description of the genre tool limits its use
+The description of `list_genres` SHALL say it is only for the `genre` of `search_around_point`, that `search_restaurants` takes its own slugs, and that one call per conversation is enough. It SHALL name no challenge handling, Cloudflare or solver.
 
 #### Scenario: The description's limits
 - **WHEN** the tools are listed

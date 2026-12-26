@@ -1,7 +1,36 @@
+## MODIFIED Requirements
+
+### Requirement: Nearby results take a page and a sort
+A search SHALL take a `page`, 1 by default, and a `sort` of `standard` or `ranking`, sent as the site's `trend` and `rt` order; another sort SHALL fail as an invalid query naming `sort`. Pages hold 20 restaurants. A page of 2 or later that lists nothing SHALL be checked against page 1 of the same search (same box, sort, budget, category and genre): it fails as an invalid query naming `page` when that has restaurants, and is an empty result when it has none.
+
+#### Scenario: Ranking
+- **WHEN** a search is made with sort `ranking`
+- **THEN** the request carries `SrtT=rt` and the restaurants come in the site's ranking order
+
+#### Scenario: Page 2
+- **WHEN** a search is made for page 2
+- **THEN** the request carries `pg=2` and the restaurants differ from those of page 1
+
+#### Scenario: A page past the end
+- **WHEN** a search asks for page 30 of an area with 265 restaurants
+- **THEN** page 30 lists nothing, page 1 of the same search is then requested, and it fails as an invalid query whose fields are `["page"]`
+
+#### Scenario: Page 2 of a filtered search with no matches
+- **WHEN** a search with category `ramen` asks for page 2 of an area that has restaurants but no ramen
+- **THEN** page 1 of the same search, with the category, is requested, and it returns total 0 and no restaurants, not an error
+
+#### Scenario: Page 2 of a genre search with no matches
+- **WHEN** a search with genre 寿司 asks for page 2 of an area that has restaurants but no sushi
+- **THEN** page 1 of the same search, with the genre's codes, is requested, and it returns total 0 and no restaurants, not an error
+
+#### Scenario: Page 2 of an empty area
+- **WHEN** a search asks for page 2 of an area with no restaurants
+- **THEN** it returns total 0 and no restaurants, and it is not an error
+
 ## ADDED Requirements
 
 ### Requirement: Nearby results take a genre
-A search MAY take a `genre`, a Japanese name of the genre tree. It SHALL be sent as the code of its level (`cat1`, `cat2` or `cat3`) with the broad category above it as `cat0`, and it sets the category. A `category` that differs from that of the genre SHALL fail as an invalid query naming `genre`, before any request.
+A search MAY take a `genre`, a Japanese name of the genre tree. The request SHALL carry the parameter of its own level (`cat1`, `cat2` or `cat3`) and the codes of the levels above it, from `cat0`, and it sets the category. A `category` that differs from that of the genre SHALL fail as an invalid query naming `genre`, before any request.
 
 #### Scenario: Sushi
 - **WHEN** a search around a point gives genre 寿司 and the tree is stored
@@ -12,7 +41,7 @@ A search MAY take a `genre`, a Japanese name of the genre tree. It SHALL be sent
 - **THEN** no request is sent, and it fails as an invalid query whose fields are `["genre"]`
 
 ### Requirement: A genre that does not resolve is an error
-A `genre` that is on no list of a complete tree SHALL fail as `genre_not_found`, saying so and pointing to `list_genres`; one on nodes of different branches as `genre_ambiguous` with its alternatives; one not found while the crawl is incomplete as `genres_loading` with how far the crawl has got. No map request SHALL be sent, and no results SHALL be returned with the genre ignored.
+A `genre` that is on no list of a complete tree SHALL fail as `genre_not_found`, saying so and pointing to `list_genres`; one on nodes of different branches as `genre_ambiguous` with its alternatives; one not found while the tree is incomplete as `genres_loading` with how far the crawl has got, or as the failure that stopped the crawl. No map request SHALL be sent, and no results SHALL be returned with the genre ignored.
 
 #### Scenario: The tree is loading
 - **WHEN** a search gives a genre, and the crawl has not stored the list that holds it
