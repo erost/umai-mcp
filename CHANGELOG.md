@@ -13,8 +13,8 @@ Streamable HTTP, published as a multi-architecture image (`ghcr.io/erost/umai-mc
 ### Tools
 
 - `search_restaurants`: restaurants in a prefecture, narrowed to a place (a Japanese name, or codes
-  from `find_locations`), a genre, a sort (`standard`, `ranking`, `review_count`, `new_open`), lunch
-  or dinner, a budget band and a station `radius`; 20 per page. Every answer says whether all the
+  from `find_locations`), a genre, a sort (`standard`, `ranking`, `review_count`, `new_open`), an
+  optional `lunch` meal, a budget band and a station `radius`; 20 per page. Every answer says whether all the
   requested criteria were applied (`status`, `criteria`).
 - `search_around_point`: restaurants around coordinates (the user's position, a landmark, an
   address), with a `distance` of 100 to 5000 m, a broad `category`, a `genre`, a `standard` or
@@ -36,12 +36,14 @@ Streamable HTTP, published as a multi-architecture image (`ghcr.io/erost/umai-mc
 - `UMAI_MCP_DATA_DIR` is required: the server stops at startup, with one line, without it. The
   image uses `/data`.
 - Settings for the crawl: `UMAI_MCP_GENRE_MODE` (`startup` or `lazy`), `UMAI_MCP_GENRE_MAX_AGE` and
-  `UMAI_MCP_GENRE_RETRY_INTERVAL`; a failed list is skipped and retried only when a genre is used.
+  `UMAI_MCP_GENRE_RETRY_INTERVAL`; a failed list is skipped and retried only when a genre search or
+  `list_genres` asks for it.
 
 ### Access to tabelog.com
 
-- One request at a time, at least 3 s apart (`UMAI_MCP_REQUEST_INTERVAL`), with an in-memory page
-  cache, robots.txt rules built in, and honest identification; anonymous, Japanese site only.
+- One request at a time, 3 s apart by default (`UMAI_MCP_REQUEST_INTERVAL`, never less than 1 s),
+  with an in-memory page cache, robots.txt rules built in, and honest identification; anonymous,
+  Japanese site only.
 - When tabelog.com challenges a request, a search falls back to the place's own page, or can retry
   through a solver you configure (`UMAI_MCP_SOLVER_MODE`, `UMAI_MCP_SOLVER_URL`); it is off by
   default.
