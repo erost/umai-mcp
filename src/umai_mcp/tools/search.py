@@ -7,6 +7,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import Field, WithJsonSchema
 
 from umai_mcp.app import AppContext
+from umai_mcp.metrics import counted
 from umai_mcp.tabelog.errors import TabelogError
 from umai_mcp.tabelog.models import BudgetBand, Genre, LocationKind, Meal, Prefecture, Radius, Sort
 from umai_mcp.tabelog.search import (
@@ -94,6 +95,7 @@ def register(server: MCPServer[AppContext]) -> None:
     """Add `search_restaurants` to `server`."""
 
     @server.tool(name="search_restaurants", description=DESCRIPTION)
+    @counted
     async def search_restaurants(  # noqa: PLR0913 - flat, documented tool arguments (D10)
         ctx: Context[AppContext],
         *,

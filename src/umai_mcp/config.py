@@ -116,6 +116,11 @@ class Settings(BaseSettings):
     `list_genres` call asks for it: 30 minutes, which is also the lowest value allowed.
     """
 
+    metrics_port: int | None = Field(default=None, ge=1, le=65535)
+    """Port of the Prometheus metrics endpoint, on the host's bind address, with the
+    `streamable-http` transport. Unset (the default) serves no metrics.
+    """
+
     @field_validator("data_dir", mode="before")
     @classmethod
     def _empty_data_dir_is_unset(cls, value: object) -> object:

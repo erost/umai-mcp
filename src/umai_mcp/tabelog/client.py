@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from umai_mcp import __version__
 from umai_mcp.config import Settings
+from umai_mcp.metrics import ReadCount, count_challenge
 from umai_mcp.tabelog.errors import (
     ChallengeBlockedError,
     ChallengeCause,
@@ -204,16 +205,19 @@ class TabelogClient:
 
         Raises a `TabelogError` subclass when the page cannot be fetched.
         """
-        validate_path(path)
-        if (page := self._cached(path)) is not None:
-            return page
-        async with self._lock:
-            # Another task may have fetched it while this one waited for the lock.
+        with ReadCount("page") as read:
+            validate_path(path)
             if (page := self._cached(path)) is not None:
+                read.hit = True
                 return page
-            page = await self._fetch(path)
-        self._remember(page)
-        return page
+            async with self._lock:
+                # Another task may have fetched it while this one waited for the lock.
+                if (page := self._cached(path)) is not None:
+                    read.hit = True
+                    return page
+                page = await self._fetch(path)
+            self._remember(page)
+            return page
 
     async def fetch_json(self, path: str) -> object:
         """Fetch a tabelog.com JSON answer, e.g. location suggestions (design D1).
@@ -222,11 +226,13 @@ class TabelogClient:
         challenge is never retried through the solver, which returns pages, not data.
         Raises `ParseError` when the body is not JSON.
         """
-        page = await self._fetch_answer(path)
-        try:
-            return json.loads(page.html)
-        except ValueError as error:
-            raise ParseError(path, "tabelog.com answered with something other than JSON") from error
+        with ReadCount("json") as read:
+            page = await self._fetch_answer(path, read)
+            try:
+                return json.loads(page.html)
+            except ValueError as error:
+                msg = "tabelog.com answered with something other than JSON"
+                raise ParseError(path, msg) from error
 
     async def fetch_map(self, path: str) -> Page:
         """Fetch the map's XML answer, e.g. `/xml/rstmap?maxLat=…` (`search-around-point` D6).
@@ -235,15 +241,18 @@ class TabelogClient:
         text is in the page's `html`. The path is logged and cached as given, so it must hold
         no more than the area the caller means the site to see.
         """
-        return await self._fetch_answer(path)
+        with ReadCount("map") as read:
+            return await self._fetch_answer(path, read)
 
-    async def _fetch_answer(self, path: str) -> Page:
+    async def _fetch_answer(self, path: str, read: ReadCount) -> Page:
         """Fetch an answer that is data, not a page: no solver retry, cached by path."""
         validate_path(path)
         page = self._cached(path)
+        read.hit = page is not None
         if page is None:
             async with self._lock:
                 page = self._cached(path)
+                read.hit = page is not None
                 if page is None:
                     response = await self._send(path, follow_redirects=True)
                     self._check_direct(path, response)
@@ -261,16 +270,17 @@ class TabelogClient:
         (`/tokyo/A1311/A131101/R1157/`). Not cached here. Raises `UpstreamError`
         for an answer that is not a redirect to a tabelog.com path.
         """
-        validate_path(path)
-        async with self._lock:
-            response = await self._send(path, follow_redirects=False)
-        if not response.is_redirect:
-            self._check_direct(path, response)  # a challenge, a 404 or another status
-            raise UpstreamError(path, response.status_code)
-        target = urlsplit(urljoin(BASE_URL + path, response.headers.get("location", "")))
-        if target.netloc != "tabelog.com" or not target.path.startswith("/"):
-            raise UpstreamError(path, response.status_code)
-        return target.path.split("rstLst/", 1)[0]
+        with ReadCount("redirect"):
+            validate_path(path)
+            async with self._lock:
+                response = await self._send(path, follow_redirects=False)
+            if not response.is_redirect:
+                self._check_direct(path, response)  # a challenge, a 404 or another status
+                raise UpstreamError(path, response.status_code)
+            target = urlsplit(urljoin(BASE_URL + path, response.headers.get("location", "")))
+            if target.netloc != "tabelog.com" or not target.path.startswith("/"):
+                raise UpstreamError(path, response.status_code)
+            return target.path.split("rstLst/", 1)[0]
 
     # --- cache ----------------------------------------------------------------
 
@@ -327,6 +337,8 @@ class TabelogClient:
         if response.status_code == HTTPStatus.OK:
             return
         if is_challenge(response):
+            # The solver never runs for these reads: it is off, or it is not used for them.
+            count_challenge("solver_off" if self._solver is None else "not_retried")
             cause: ChallengeCause = "solver_off" if self._solver is None else "solver_failed"
             msg = f"{BLOCKED} (not retried: the solver returns pages, not this answer)"
             raise ChallengeBlockedError(path, msg, cause)
@@ -340,6 +352,7 @@ class TabelogClient:
             return Page(path=path, url=str(response.url), html=response.text, fetched_via="direct")
         if is_challenge(response):
             if self._solver is None:
+                count_challenge("solver_off")
                 raise ChallengeBlockedError(
                     path,
                     f"{BLOCKED} (set UMAI_MCP_SOLVER_MODE to retry through a solver)",
@@ -383,6 +396,7 @@ class TabelogClient:
             response = await solver.post("v1", json=payload)
         except httpx2.TransportError as error:
             log.warning("tabelog.solver", path=path, outcome="unreachable")
+            count_challenge("solver_failed")
             msg = f"{BLOCKED}; the solver failed ({type(error).__name__})"
             raise ChallengeBlockedError(path, msg, "solver_failed") from error
         duration = round(self._clock() - started, 3)
@@ -390,6 +404,7 @@ class TabelogClient:
             reply = _SolverReply.model_validate_json(response.content)
         except ValidationError as error:
             log.warning("tabelog.solver", path=path, outcome="unreadable", duration=duration)
+            count_challenge("solver_failed")
             msg = f"{BLOCKED}; the solver answered HTTP {response.status_code}"
             raise ChallengeBlockedError(path, msg, "solver_failed") from error
         solution = reply.solution
@@ -401,15 +416,18 @@ class TabelogClient:
                 message=reply.message,
                 duration=duration,
             )
+            count_challenge("solver_failed")
             msg = f"{BLOCKED}; the solver failed ({reply.message or reply.status})"
             raise ChallengeBlockedError(path, msg, "solver_failed")
         if looks_like_challenge(solution.response):
             log.warning("tabelog.solver", path=path, outcome="still_challenged", duration=duration)
+            count_challenge("still_challenged")
             msg = f"{BLOCKED}; the solver did not get past it"
             raise ChallengeBlockedError(path, msg, "still_challenged")
         log.info(
             "tabelog.solver", path=path, outcome="solved", status=solution.status, duration=duration
         )
+        count_challenge("solved")
         if self._settings.solver_mode == "reuse":
             self._store_clearance(solution)
         if solution.status == HTTPStatus.NOT_FOUND:

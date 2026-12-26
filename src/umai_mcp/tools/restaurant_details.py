@@ -7,6 +7,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import Field
 
 from umai_mcp.app import AppContext
+from umai_mcp.metrics import counted
 from umai_mcp.tabelog.errors import TabelogError
 from umai_mcp.tabelog.restaurants import RestaurantReply, get_restaurant, parse_restaurant
 from umai_mcp.tools.errors import failure
@@ -35,6 +36,7 @@ def register(server: MCPServer[AppContext]) -> None:
     """Add `get_restaurant_details` to `server`."""
 
     @server.tool(name="get_restaurant_details", description=DESCRIPTION)
+    @counted
     async def get_restaurant_details(
         ctx: Context[AppContext],
         *,

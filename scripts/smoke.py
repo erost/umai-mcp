@@ -6,6 +6,7 @@ example `linux/arm64`, run under emulation). Uses the MCP SDK's own client,
 so the check follows whatever protocol revision the SDK negotiates.
 """
 
+import http.client
 import os
 import subprocess
 import sys
@@ -33,6 +34,7 @@ EXPECTED_TOOLS = [
 ]
 CATALOGUE = "/data/catalogue.sqlite3"
 GENRES = "/data/genres.sqlite3"
+METRICS_PORT = 9100
 LAZY = "UMAI_MCP_GENRE_MODE=lazy"
 """The smoke tests learn nothing from tabelog.com: the genre crawl waits for a genre use."""
 
@@ -84,6 +86,21 @@ def remove(name: str, *, show_logs: bool) -> None:
     docker("rm", "--force", name, check=False)
 
 
+def scrape_metrics(address: str) -> None:
+    """Read the metrics endpoint: it must answer on its own port with the store sizes."""
+    host, _, port = address.rpartition(":")
+    connection = http.client.HTTPConnection(host, int(port), timeout=HTTP_ATTEMPT_SECONDS)
+    try:
+        connection.request("GET", "/metrics")
+        text = connection.getresponse().read().decode()
+    finally:
+        connection.close()
+    if 'umai_mcp_store_size_bytes{store="catalogue"}' not in text:
+        msg = f"the metrics endpoint answered without the store sizes:\n{text[:500]}"
+        raise SmokeError(msg)
+    print(f"ok  {'metrics':<16} served on port {METRICS_PORT}")
+
+
 async def smoke_http() -> None:
     """Run the image's default transport (Streamable HTTP) and connect over HTTP.
 
@@ -98,6 +115,10 @@ async def smoke_http() -> None:
         *run_args(name),
         "--publish",
         "127.0.0.1::8000",
+        "--publish",
+        f"127.0.0.1::{METRICS_PORT}",
+        "--env",
+        f"UMAI_MCP_METRICS_PORT={METRICS_PORT}",
         "--volume",
         f"{volume}:/data",
         "--env",
@@ -123,6 +144,7 @@ async def smoke_http() -> None:
                     docker("exec", name, "test", "-s", CATALOGUE)
                     docker("exec", name, "test", "-s", GENRES)
                     print(f"ok  {'data volume':<16} {CATALOGUE} and {GENRES} written")
+                    scrape_metrics(docker("port", name, f"{METRICS_PORT}/tcp").splitlines()[0])
                     ok = True
                     return
         msg = (

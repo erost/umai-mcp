@@ -4,6 +4,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import CallToolResult, TextContent
 
 from umai_mcp.app import AppContext
+from umai_mcp.metrics import counted
 from umai_mcp.tabelog.errors import TabelogError
 from umai_mcp.tabelog.models import GenreList
 from umai_mcp.tools.errors import failure
@@ -31,6 +32,7 @@ def register(server: MCPServer[AppContext]) -> None:
     """Add `list_genres` to `server`."""
 
     @server.tool(name="list_genres", description=DESCRIPTION)
+    @counted
     async def list_genres(ctx: Context[AppContext]) -> CallToolResult:
         app = ctx.request_context.lifespan_context
         try:

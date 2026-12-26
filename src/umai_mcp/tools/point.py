@@ -7,6 +7,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import Field, WithJsonSchema
 
 from umai_mcp.app import AppContext
+from umai_mcp.metrics import counted
 from umai_mcp.tabelog.errors import TabelogError
 from umai_mcp.tabelog.models import PointCategory, PointSearchOutcome, PointSort
 from umai_mcp.tabelog.point import (
@@ -84,6 +85,7 @@ def register(server: MCPServer[AppContext]) -> None:
     """Add `search_around_point` to `server`."""
 
     @server.tool(name="search_around_point", description=DESCRIPTION)
+    @counted
     async def search_around_point(  # noqa: PLR0913 - flat, documented tool arguments
         ctx: Context[AppContext],
         *,

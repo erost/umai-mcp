@@ -8,6 +8,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ConfigDict, Field
 
 from umai_mcp.app import AppContext
+from umai_mcp.metrics import counted
 from umai_mcp.tabelog.errors import InvalidQueryError, TabelogError
 from umai_mcp.tabelog.models import Location, LocationKind, Prefecture
 from umai_mcp.tabelog.paths import LEVELS, location_from_codes
@@ -52,6 +53,7 @@ def register(server: MCPServer[AppContext]) -> None:
     """Add `find_locations` to `server`."""
 
     @server.tool(name="find_locations", description=DESCRIPTION)
+    @counted
     async def find_locations(
         ctx: Context[AppContext],
         *,
