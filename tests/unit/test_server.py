@@ -24,6 +24,7 @@ async def test_server_connects_and_exposes_its_tools() -> None:
     assert sorted(tool.name for tool in result.tools) == [
         "find_locations",
         "get_restaurant_details",
+        "list_genres",
         "search_around_point",
         "search_restaurants",
     ]

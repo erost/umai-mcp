@@ -17,6 +17,10 @@ from pydantic import BaseModel, WithJsonSchema
 from umai_mcp.tabelog.errors import (
     AmbiguousLocationError,
     ChallengeBlockedError,
+    GenreAmbiguousError,
+    GenreCrawlError,
+    GenreNotFoundError,
+    GenresLoadingError,
     InvalidPathError,
     InvalidQueryError,
     NetworkError,
@@ -24,7 +28,7 @@ from umai_mcp.tabelog.errors import (
     RestaurantNotFoundError,
     TabelogError,
 )
-from umai_mcp.tabelog.models import Alternative
+from umai_mcp.tabelog.models import Alternative, CrawlProgress, GenreAlternative
 
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
 
@@ -66,7 +70,37 @@ class QueryFailure(BaseModel):
     """The tool arguments at fault."""
 
 
-type Failure = AccessFailure | LocationFailure | QueryFailure | RestaurantFailure
+class GenreNotFoundFailure(BaseModel):
+    """The genre is on no list of the complete tree."""
+
+    error: Literal["genre_not_found"]
+    use: Literal["list_genres"] = "list_genres"
+    """Where the names are."""
+
+
+class GenreAmbiguousFailure(BaseModel):
+    """The genre name is on more than one branch: the model has to choose."""
+
+    error: Literal["genre_ambiguous"]
+    alternatives: tuple[GenreAlternative, ...]
+
+
+class GenresLoadingFailure(BaseModel):
+    """The genre may be in a list the crawl has not fetched yet."""
+
+    error: Literal["genres_loading"]
+    progress: CrawlProgress
+
+
+type Failure = (
+    AccessFailure
+    | GenreAmbiguousFailure
+    | GenreNotFoundFailure
+    | GenresLoadingFailure
+    | LocationFailure
+    | QueryFailure
+    | RestaurantFailure
+)
 
 ACCESS_CODES: tuple[
     tuple[tuple[type[TabelogError], ...], Literal["tabelog_unreachable", "tabelog_blocked"]], ...
@@ -96,7 +130,21 @@ def failure_of(error: TabelogError, arguments: Mapping[str, str] | None = None) 
     for types, code in ACCESS_CODES:
         if isinstance(error, types):
             return AccessFailure(error=code)
-    return AccessFailure(error="tabelog_unavailable")  # UpstreamError, ParseError, any other
+    # UpstreamError, ParseError, any other
+    return _genre_failure(error) or AccessFailure(error="tabelog_unavailable")
+
+
+def _genre_failure(error: TabelogError) -> Failure | None:
+    """Return the payload of a genre error, or `None` for any other."""
+    if isinstance(error, GenreNotFoundError):
+        return GenreNotFoundFailure(error="genre_not_found")
+    if isinstance(error, GenreAmbiguousError):
+        return GenreAmbiguousFailure(error="genre_ambiguous", alternatives=error.alternatives)
+    if isinstance(error, GenresLoadingError):
+        return GenresLoadingFailure(error="genres_loading", progress=error.progress)
+    if isinstance(error, GenreCrawlError):
+        return AccessFailure(error=error.code)
+    return None
 
 
 def error_text(error: TabelogError, arguments: Mapping[str, str] | None = None) -> str:

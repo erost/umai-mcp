@@ -1,7 +1,9 @@
 """The `search_around_point` tool, end to end through the MCP client with a mocked site."""
 
 import json
+import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -13,7 +15,10 @@ from structlog.testing import capture_logs
 from umai_mcp.config import Settings
 from umai_mcp.server import create_server
 from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.genre_store import GenreStore
+from umai_mcp.tabelog.genres import BROAD
 from umai_mcp.tabelog.models import PointSort
+from umai_mcp.tabelog.parsers.genre_list import ListedGenre
 from umai_mcp.tabelog.point import map_path, snapped_box
 
 LATITUDE, LONGITUDE = 35.65862, 139.74543
@@ -283,3 +288,197 @@ async def test_a_restaurant_listed_around_a_point_has_its_details_fallback() -> 
     assert reply["status"] == "partial"
     assert reply["summary"]["name"] == "Restaurant 1"
     assert "distance_m" not in reply["summary"]
+
+
+# --- genres ------------------------------------------------------------------------------
+
+GENRE_LISTS = {
+    "RC": [("ジャンル甲", "RC01"), ("ジャンル乙", "RC02")],
+    "MC": [],
+    "SC": [],
+    "BC": [],
+    "YC": [],
+    "ZZ": [("ジャンル乙", "ZZ01")],
+    "RC01": [("ジャンル丙", "RC0101")],
+    "RC02": [],
+    "ZZ01": [],
+    "RC0101": [("ジャンル丁", "RC010101")],
+}
+
+
+def learnt(data_dir: Path, *, skip: tuple[str, ...] = ()) -> None:
+    """Fill the genre store of `data_dir` with invented lists, as a finished crawl leaves it."""
+    store = GenreStore.open(data_dir)
+    for key, items in GENRE_LISTS.items():
+        if key not in skip:
+            depth = 0 if key in BROAD else (1 if len(key) == 4 else 2)
+            listed = [ListedGenre(name=name, code=code) for name, code in items]
+            store.replace_list(key, depth, listed, time.time())
+    store.close()
+
+
+async def genre_call(
+    arguments: dict[str, Any], data_dir: Path, answers: dict[str, httpx2.Response] | None = None
+) -> tuple[CallToolResult, list[str]]:
+    requests: list[str] = []
+    settings = Settings(data_dir=data_dir, genre_mode="lazy")
+    async with Client(create_server(settings, served(requests, answers or {}))) as client:
+        return await client.call_tool("search_around_point", arguments), requests
+
+
+def genre_path(*codes: str) -> str:
+    box = snapped_box(LATITUDE, LONGITUDE, 500)
+    return map_path(
+        box,
+        sort=PointSort.STANDARD,
+        page=1,
+        category=None,
+        budget_min=None,
+        budget_max=None,
+        genre_codes=codes,
+    )
+
+
+@pytest.mark.anyio
+async def test_a_genre_search_returns_the_results_of_the_genres_codes(tmp_path: Path) -> None:
+    learnt(tmp_path)
+    answers = {genre_path("RC", "RC01", "RC0101", "RC010101"): xml(4, marker(1))}
+
+    result, requests = await genre_call({**POINT, "genre": "ジャンル丁"}, tmp_path, answers)
+
+    assert not result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["total"] == 4
+    assert result.structured_content["note"] is None
+    assert requests == list(answers)
+
+
+@pytest.mark.anyio
+async def test_a_genre_that_is_not_in_the_tree_says_where_the_names_are(tmp_path: Path) -> None:
+    learnt(tmp_path)
+
+    result, requests = await genre_call({**POINT, "genre": "ジャンル壬"}, tmp_path)
+
+    assert error_of(result) == {"error": "genre_not_found", "use": "list_genres"}
+    assert requests == []
+
+
+@pytest.mark.anyio
+async def test_an_ambiguous_genre_gives_its_alternatives(tmp_path: Path) -> None:
+    learnt(tmp_path)
+
+    result, requests = await genre_call({**POINT, "genre": "ジャンル乙"}, tmp_path)
+
+    payload = error_of(result)
+    assert payload["error"] == "genre_ambiguous"
+    assert payload["alternatives"] == [
+        {"name": "ジャンル乙", "parent": "restaurant"},
+        {"name": "ジャンル乙", "parent": "other"},
+    ]
+    assert requests == []
+
+
+@pytest.mark.anyio
+async def test_a_genre_in_a_list_not_learnt_yet_is_loading_with_the_progress(
+    tmp_path: Path,
+) -> None:
+    learnt(tmp_path, skip=("RC0101",))
+
+    result, requests = await genre_call({**POINT, "genre": "ジャンル丁"}, tmp_path)
+
+    payload = error_of(result)
+    assert payload["error"] == "genres_loading"
+    assert payload["progress"] == {"lists_stored": 9, "lists_known": 10}
+    assert [r for r in requests if "/rstmap" in r] == []  # no search was sent
+    assert any("list_category" in r for r in requests)  # the crawl started at the genre use
+
+
+@pytest.mark.anyio
+async def test_a_genre_that_disagrees_with_the_category_is_an_invalid_genre(
+    tmp_path: Path,
+) -> None:
+    learnt(tmp_path)
+
+    result, requests = await genre_call(
+        {**POINT, "genre": "ジャンル丁", "category": "ramen"}, tmp_path
+    )
+
+    assert error_of(result) == {"error": "invalid_query", "fields": ["genre"]}
+    assert requests == []
+
+
+@pytest.mark.anyio
+async def test_a_genre_that_is_not_text_is_an_invalid_genre(tmp_path: Path) -> None:
+    learnt(tmp_path)
+
+    result, _ = await genre_call({**POINT, "genre": ""}, tmp_path)
+
+    assert error_of(result) == {"error": "invalid_query", "fields": ["genre"]}
+
+
+@pytest.mark.anyio
+async def test_a_genre_from_a_stale_list_says_so_in_the_answer(tmp_path: Path) -> None:
+    store = GenreStore.open(tmp_path)
+    for key, items in GENRE_LISTS.items():
+        depth = 0 if key in BROAD else (1 if len(key) == 4 else 2)
+        listed = [ListedGenre(name=name, code=code) for name, code in items]
+        store.replace_list(key, depth, listed, time.time() - 200 * 86_400)
+    store.close()
+    answers = {genre_path("RC", "RC01", "RC0101"): xml(4, marker(1))}
+
+    result, _ = await genre_call({**POINT, "genre": "ジャンル丙"}, tmp_path, answers)
+
+    assert result.structured_content is not None
+    assert "refreshed" in str(result.structured_content["note"])
+
+
+@pytest.mark.anyio
+async def test_list_genres_returns_the_names_with_their_parents(tmp_path: Path) -> None:
+    learnt(tmp_path)
+
+    async with Client(create_server(Settings(data_dir=tmp_path, genre_mode="lazy"))) as client:
+        result = await client.call_tool("list_genres", {})
+
+    assert not result.is_error
+    assert result.structured_content is not None
+    names = [(g["name"], g["parent"]) for g in result.structured_content["genres"]]
+    assert names == [
+        ("ジャンル甲", "restaurant"),
+        ("ジャンル丙", "ジャンル甲"),
+        ("ジャンル丁", "ジャンル丙"),
+        ("ジャンル乙", "restaurant"),
+        ("ジャンル乙", "other"),
+    ]
+    assert result.structured_content["complete"] is True
+    assert "RC01" not in str(result.structured_content)
+
+
+@pytest.mark.anyio
+async def test_list_genres_before_anything_is_learnt_is_loading(tmp_path: Path) -> None:
+    requests: list[str] = []
+    settings = Settings(data_dir=tmp_path, genre_mode="lazy")
+
+    async with Client(create_server(settings, served(requests, {}))) as client:
+        result = await client.call_tool("list_genres", {})
+
+    payload = error_of(result)
+    assert payload["error"] == "genres_loading"
+    assert payload["progress"] == {"lists_stored": 0, "lists_known": 6}
+
+
+@pytest.mark.anyio
+async def test_the_tools_are_described_with_the_genre_guidance() -> None:
+    async with Client(create_server(Settings())) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    around = tools["search_around_point"].description or ""
+    for words in ("`list_genres`", "several categories", "1,200", "`genre_ambiguous`"):
+        assert words in around
+    listing = tools["list_genres"].description or ""
+    for words in ("`search_around_point`", "`search_restaurants`", "once per conversation"):
+        assert words in listing
+    for description in (around, listing):
+        for word in ("cloudflare", "solver", "challenge", "captcha"):
+            assert word not in description.lower()
+    assert "genre" in tools["search_around_point"].input_schema["properties"]
+    assert tools["list_genres"].input_schema.get("properties", {}) == {}

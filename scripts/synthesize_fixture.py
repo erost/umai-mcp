@@ -45,7 +45,13 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from umai_mcp.tabelog.models import LocationKind, Prefecture
-from umai_mcp.tabelog.parsers import breadcrumb, point_map, restaurant_list, restaurant_page
+from umai_mcp.tabelog.parsers import (
+    breadcrumb,
+    genre_list,
+    point_map,
+    restaurant_list,
+    restaurant_page,
+)
 from umai_mcp.tabelog.paths import kind_of, parse_location_href
 from umai_mcp.tabelog.text import normalize_text
 
@@ -169,6 +175,26 @@ def synthesize_map(raw: str, options: Options) -> str:
         attributes = "".join(f' {name}="{html.escape(value)}"' for name, value in values.items())
         lines.append(f"<{point_map.MARKER}{attributes} />")
     lines.append(f"</{point_map.ROOT}>")
+    return "\n".join(lines) + "\n"
+
+
+def synthesize_genre_list(raw: str, options: Options) -> str:
+    """Return the synthetic fixture for a captured category list (`/xml/list_category1?…`).
+
+    Only what `genre_list` reads is kept. The genres' names and codes are tabelog.com's data,
+    so both are generated (`ジャンル1`, `GENRE1`, ...); the "all" entry, which is the form's
+    own label and carries no genre, is kept as it is.
+    """
+    tree = LexborHTMLParser(raw)
+    lines = ['<?xml version="1.0" encoding="utf-8" ?>', f"<{genre_list.ROOT}>"]
+    number = 0
+    for node in tree.css(genre_list.ITEM)[: options.items]:
+        if node.attributes.get("optval") == genre_list.ALL:
+            lines.append(f'<{genre_list.ITEM} name="すべて" optval="{genre_list.ALL}" />')
+            continue
+        number += 1
+        lines.append(f'<{genre_list.ITEM} name="ジャンル{number}" optval="GENRE{number}" />')
+    lines.append(f"</{genre_list.ROOT}>")
     return "\n".join(lines) + "\n"
 
 
@@ -409,10 +435,14 @@ def write_fixture(name: str, options: Options) -> Path:
     if (RAW / f"{name}.xml").exists():
         target = MAP_FIXTURES / f"{name}.xml"
         target.parent.mkdir(exist_ok=True)
-        target.write_text(
-            synthesize_map((RAW / f"{name}.xml").read_text(encoding="utf-8"), options),
-            encoding="utf-8",
+        captured = (RAW / f"{name}.xml").read_text(encoding="utf-8")
+        is_list = LexborHTMLParser(captured).css_first(genre_list.ROOT) is not None
+        text = (
+            synthesize_genre_list(captured, options)
+            if is_list
+            else synthesize_map(captured, options)
         )
+        target.write_text(text, encoding="utf-8")
         return target
     raw = (RAW / f"{name}.html").read_text(encoding="utf-8")
     target = FIXTURES / f"{name}.html"

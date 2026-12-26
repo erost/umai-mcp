@@ -1,8 +1,10 @@
 """Builds the MCP server and registers its tools (design D5)."""
 
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
+from typing import Any
 
+import anyio
 import structlog
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -13,9 +15,11 @@ from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue import LocationCatalogue
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.genre_store import GenreStore
+from umai_mcp.tabelog.genres import GenreCatalogue
 from umai_mcp.tabelog.resolver import LocationResolver
 from umai_mcp.tabelog.restaurants import RestaurantMemory
-from umai_mcp.tools import locations, point, restaurant_details, search
+from umai_mcp.tools import genres, locations, point, restaurant_details, search
 
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
 
@@ -24,7 +28,8 @@ INSTRUCTIONS = (
     "Search restaurants on tabelog.com. Places are named in Japanese: translate romaji "
     "(Ebisu station -> 恵比寿駅) and use find_locations when a name is ambiguous. "
     "get_restaurant_details gives one restaurant's page details, by id or URL from a search. "
-    "search_around_point finds restaurants around coordinates (the user's position, a landmark)."
+    "search_around_point finds restaurants around coordinates (the user's position, a landmark); "
+    "list_genres gives the genre names it takes."
 )
 
 
@@ -50,16 +55,27 @@ def create_server(
                 "are served without them",
             )
         store = CatalogueStore.open(settings.data_dir)
+        genre_store = GenreStore.open(settings.data_dir)
         try:
-            async with client_factory(settings) as client:
+            async with client_factory(settings) as client, anyio.create_task_group() as tasks:
+
+                def spawn(job: Callable[[], Coroutine[Any, Any, None]]) -> None:
+                    tasks.start_soon(job)
+
+                catalogue = GenreCatalogue.from_settings(client, genre_store, settings, spawn=spawn)
+                if settings.genre_mode == "startup":
+                    catalogue.touch()  # the crawl runs in the background; tools answer meanwhile
                 yield AppContext(
                     client=client,
                     catalogue=LocationCatalogue.from_settings(client, store, settings),
                     resolver=LocationResolver.from_settings(client, store, settings),
                     restaurants=RestaurantMemory.from_settings(settings),
+                    genres=catalogue,
                     max_page=settings.search_max_page,
                 )
+                tasks.cancel_scope.cancel()  # a crawl in progress ends with the server
         finally:
+            genre_store.close()
             store.close()
 
     server = MCPServer(
@@ -72,6 +88,7 @@ def create_server(
     locations.register(server)
     restaurant_details.register(server)
     point.register(server)
+    genres.register(server)
     return server
 
 

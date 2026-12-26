@@ -1,0 +1,25 @@
+# serializer version: 1
+# name: test_snapshot
+  list([
+    dict({
+      'code': 'GENRE1',
+      'name': 'ジャンル1',
+    }),
+    dict({
+      'code': 'GENRE2',
+      'name': 'ジャンル2',
+    }),
+    dict({
+      'code': 'GENRE3',
+      'name': 'ジャンル3',
+    }),
+    dict({
+      'code': 'GENRE4',
+      'name': 'ジャンル4',
+    }),
+    dict({
+      'code': 'GENRE5',
+      'name': 'ジャンル5',
+    }),
+  ])
+# ---

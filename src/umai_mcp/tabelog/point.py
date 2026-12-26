@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import InvalidQueryError
+from umai_mcp.tabelog.genres import GenreCatalogue
 from umai_mcp.tabelog.models import (
     BudgetBand,
     MapAnswer,
@@ -40,6 +41,11 @@ SORT_PARAMS = {PointSort.STANDARD: "trend", PointSort.RANKING: "rt"}
 """The `SrtT` of each sort: the map form's own values (checked 2026-12-25)."""
 WHAT = "point search"
 """What an error says it is about: never the values, which are coordinates."""
+REFRESH_NOTE = (
+    "The genre list is older than its maximum age and is refreshed in the background: "
+    "if this genre was retired, the results may not be filtered by it."
+)
+"""What the answer says when the genre came from a stale list (`genre-filters` design D4)."""
 
 
 class Box(BaseModel):
@@ -164,10 +170,17 @@ def map_path(  # noqa: PLR0913 - the box and every criterion the map applies
     category: PointCategory | None,
     budget_min: BudgetBand | None,
     budget_max: BudgetBand | None,
+    genre_codes: tuple[str, ...] = (),
 ) -> str:
-    """Return the map path for a box and its criteria: the snapped area, never the point."""
+    """Return the map path for a box and its criteria: the snapped area, never the point.
+
+    A genre is its own level's parameter and those of the levels above it (`cat0` to
+    `cat3`); it sets the category, so `category` is not sent beside it.
+    """
     parts = [box.query(), f"lst={PAGE_SIZE}", f"pg={page}", f"SrtT={SORT_PARAMS[sort]}"]
-    if category is not None:
+    if genre_codes:
+        parts.extend(f"cat{level}={code}" for level, code in enumerate(genre_codes))
+    elif category is not None:
         parts.append(f"cat0={category.code}")
     if budget_min is not None or budget_max is not None:
         lower = budget_min.number if budget_min is not None else 0
@@ -185,17 +198,20 @@ async def run_point_search(  # noqa: PLR0913 - the search's collaborators, then 
     sort: object = PointSort.STANDARD,
     page: int = 1,
     category: object = None,
+    genre: object = None,
     budget_min: BudgetBand | None = None,
     budget_max: BudgetBand | None = None,
     max_page: int,
     memory: RestaurantMemory | None = None,
+    genres: GenreCatalogue | None = None,
 ) -> PointSearchOutcome:
     """Search the restaurants around a point: one map request, or two to check an empty page.
 
-    Raw `latitude`, `longitude`, `distance`, `sort` and `category` are validated here
-    (`InvalidQueryError` names the field, never its value). The restaurants of a successful
-    search are kept in `memory`, as plain summaries without their distance, for
-    `get_restaurant_details`.
+    Raw `latitude`, `longitude`, `distance`, `sort`, `category` and `genre` are validated
+    here (`InvalidQueryError` names the field, never its value). A `genre` is resolved in
+    `genres` before any request, and sets the category: a `category` that differs from it is
+    an invalid query naming `genre`. The restaurants of a successful search are kept in
+    `memory`, as plain summaries without their distance, for `get_restaurant_details`.
     """
     lat = parse_coordinate(latitude, "latitude", 90)
     lon = parse_coordinate(longitude, "longitude", 180)
@@ -204,6 +220,18 @@ async def run_point_search(  # noqa: PLR0913 - the search's collaborators, then 
     chosen = parse_category(category)
     check_budget_range(budget_min, budget_max)
     box = snapped_box(lat, lon, metres)
+    codes: tuple[str, ...] = ()
+    note: str | None = None
+    if genre is not None:
+        if genres is None:  # a caller that offers `genre` must hold the tree
+            msg = "a genre search needs the genre catalogue"
+            raise TypeError(msg)
+        found = genres.resolve(genre)
+        if chosen is not None and chosen != found.category:
+            msg = f"genre {found.name} is not in category {chosen}"
+            raise InvalidQueryError(WHAT, msg, fields=("genre",))
+        codes = found.codes
+        note = REFRESH_NOTE if found.stale else None
 
     def path_of(number: int) -> str:
         return map_path(
@@ -213,6 +241,7 @@ async def run_point_search(  # noqa: PLR0913 - the search's collaborators, then 
             category=chosen,
             budget_min=budget_min,
             budget_max=budget_max,
+            genre_codes=codes,
         )
 
     answer = await _read(client, path_of(page))
@@ -237,6 +266,7 @@ async def run_point_search(  # noqa: PLR0913 - the search's collaborators, then 
         restaurants=restaurants,
         page=page,
         last_page=max(1, min(math.ceil(answer.total / PAGE_SIZE), max_page)),
+        note=note,
     )
 
 

@@ -32,8 +32,16 @@ coordinates you know for it, or look them up if you can, or ask the user. When t
 coordinates are only approximate, widen `distance` to cover the error.
 
 A station, an area or a city by name is better searched with `search_restaurants`, which
-also takes a genre. This tool takes `category` (a broad kind of place) and the dinner
-budget, but no genre or lunch. `sort` is `standard` or `ranking`.
+also takes a genre. This tool takes `category` (a broad kind of place), `genre` and the
+dinner budget, but no lunch. `genre` is a Japanese genre name exactly as `list_genres`
+gives it (寿司 for sushi): call `list_genres` first when you do not know the name, once per
+conversation is enough. A genre sets its category, so a different `category` is an error.
+`sort` is `standard` or `ranking`.
+
+A place can be in several categories and genres (a restaurant that is also a bar), so the
+totals of sibling categories or genres do not add up to their parent's. Only the first
+1,200 results of a query can be read, whatever the total says: to see the rest, narrow
+the search (a smaller `distance`, a `genre`, a budget).
 
 The area searched is larger than the circle, so some restaurants lie beyond `distance`:
 `distance_m` says how far each is, and `total` counts the whole area. At 500 m the area is
@@ -45,8 +53,11 @@ restaurants, such as one outside Japan, gives a total of 0. Results come 20 at a
 `page` 1 first; ask for the next page, in another call, only when the user wants more.
 
 Errors are a JSON object with an `error` code: `invalid_query` (with the `fields` at
-fault, e.g. a `page` that does not exist), `tabelog_unreachable`, `tabelog_unavailable` or
-`tabelog_blocked`.
+fault, e.g. a `page` that does not exist), `genre_not_found` (use a name from
+`list_genres`), `genre_ambiguous` (with the `alternatives`: the same name under more than
+one parent), `genres_loading` (the genre list is still being learnt: say so and try again
+in a few minutes), `tabelog_unreachable`, `tabelog_unavailable` or `tabelog_blocked`. A
+`note` in an answer is for the user.
 
 A search takes about 3 s.\
 """
@@ -83,6 +94,10 @@ def register(server: MCPServer[AppContext]) -> None:
             one_of(PointCategory, optional=True),
             Field(description="Only this broad kind of place"),
         ] = None,
+        genre: Annotated[
+            str | None,
+            Field(description="Only this genre: a Japanese name from list_genres, e.g. 寿司"),
+        ] = None,
         sort: Annotated[str, one_of(PointSort), Field(description="Result order")] = (
             PointSort.STANDARD.value
         ),
@@ -106,10 +121,12 @@ def register(server: MCPServer[AppContext]) -> None:
                 sort=sort,
                 page=parse_page(page, app.max_page),
                 category=category,
+                genre=genre,
                 budget_min=parse_budget(budget_min, "budget_min"),
                 budget_max=parse_budget(budget_max, "budget_max"),
                 max_page=app.max_page,
                 memory=app.restaurants,
+                genres=app.genres,
             )
         except TabelogError as error:
             return failure(error, "point_search.failed")

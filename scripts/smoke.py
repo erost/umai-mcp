@@ -27,10 +27,14 @@ NAME_PREFIX = f"umai-mcp-smoke-{os.getpid()}"
 EXPECTED_TOOLS = [
     "find_locations",
     "get_restaurant_details",
+    "list_genres",
     "search_around_point",
     "search_restaurants",
 ]
 CATALOGUE = "/data/catalogue.sqlite3"
+GENRES = "/data/genres.sqlite3"
+LAZY = "UMAI_MCP_GENRE_MODE=lazy"
+"""The smoke tests learn nothing from tabelog.com: the genre crawl waits for a genre use."""
 
 
 class SmokeError(Exception):
@@ -96,6 +100,8 @@ async def smoke_http() -> None:
         "127.0.0.1::8000",
         "--volume",
         f"{volume}:/data",
+        "--env",
+        LAZY,
         IMAGE,
     )
     ok = False
@@ -115,7 +121,8 @@ async def smoke_http() -> None:
                     await anyio.sleep(0.5)
                 else:
                     docker("exec", name, "test", "-s", CATALOGUE)
-                    print(f"ok  {'data volume':<16} {CATALOGUE} written")
+                    docker("exec", name, "test", "-s", GENRES)
+                    print(f"ok  {'data volume':<16} {CATALOGUE} and {GENRES} written")
                     ok = True
                     return
         msg = (
@@ -139,6 +146,8 @@ async def smoke_stdio() -> None:
             *run_args(name),
             "--env",
             "UMAI_MCP_TRANSPORT=stdio",
+            "--env",
+            LAZY,
             IMAGE,
         ],
     )
@@ -156,7 +165,7 @@ def smoke_shutdown(transport: str) -> None:
     """`docker stop` must end the server with SIGTERM, not time out into SIGKILL."""
     name = f"{NAME_PREFIX}-stop-{transport}"
     env = f"UMAI_MCP_TRANSPORT={transport}"
-    docker("run", "--detach", "--interactive", *run_args(name), "--env", env, IMAGE)
+    docker("run", "--detach", "--interactive", *run_args(name), "--env", env, "--env", LAZY, IMAGE)
     ok = False
     try:
         time.sleep(2)  # let the interpreter start and install its handlers

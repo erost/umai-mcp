@@ -614,6 +614,58 @@ POINT_CATEGORY_CODES = {
 """The map form's own category codes (checked 2026-12-25)."""
 
 
+class CrawlProgress(BaseModel):
+    """How far the genre crawl has got: lists stored, of the lists known so far."""
+
+    model_config = ConfigDict(frozen=True)
+
+    lists_stored: int
+    lists_known: int
+    """The lists the stored ones lead to; it grows as the crawl goes down the tree."""
+
+
+class GenreAlternative(BaseModel):
+    """A genre a name could mean, for the model to choose: the name and what it is under."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    parent: str
+    """The genre above it, or the broad category (`restaurant`, `ramen`, ...) for a first level."""
+
+
+class GenreEntry(BaseModel):
+    """One genre of the tree, as `list_genres` shows it: a name and its parent, no codes."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    parent: str
+
+
+class GenreList(BaseModel):
+    """The genres learnt so far, and whether the tree is whole."""
+
+    model_config = ConfigDict(frozen=True)
+
+    genres: tuple[GenreEntry, ...]
+    complete: bool
+    progress: CrawlProgress
+
+
+class GenreRef(BaseModel):
+    """A genre resolved to what the map search needs."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    codes: tuple[str, ...]
+    """The codes from the broad category down to the genre: `cat0`, then `cat1` ..."""
+    category: PointCategory
+    stale: bool
+    """Whether a list it came from is older than the maximum age."""
+
+
 class MapMarker(BaseModel):
     """One restaurant of the map's answer: its summary and where it is."""
 
@@ -656,3 +708,5 @@ class PointSearchOutcome(BaseModel):
     page: int
     last_page: int
     """The highest page a search with these criteria can ask for."""
+    note: str | None = None
+    """Something the model should tell the user about this answer, e.g. a refresh in progress."""

@@ -7,7 +7,7 @@ clear messages for the user with a single `except TabelogError`.
 
 from typing import Literal
 
-from umai_mcp.tabelog.models import Alternative
+from umai_mcp.tabelog.models import Alternative, CrawlProgress, GenreAlternative
 
 
 class TabelogError(Exception):
@@ -84,3 +84,38 @@ class InvalidQueryError(TabelogError):
 
 class ParseError(TabelogError):
     """A fetched tabelog.com page did not have the expected structure."""
+
+
+class GenresLoadingError(TabelogError):
+    """The genre is in no list stored yet: the crawl is still learning the tree."""
+
+    def __init__(self, path: str, progress: CrawlProgress) -> None:
+        """Remember how far the crawl has got."""
+        self.progress = progress
+        super().__init__(path, "the genre tree is still being learnt")
+
+
+class GenreNotFoundError(TabelogError):
+    """The genre is on no list of the complete tree."""
+
+
+class GenreAmbiguousError(TabelogError):
+    """The genre is on nodes of different branches of the tree."""
+
+    def __init__(self, path: str, alternatives: tuple[GenreAlternative, ...]) -> None:
+        """Remember the nodes it could mean."""
+        self.alternatives = alternatives
+        super().__init__(path, "the genre name is on more than one branch")
+
+
+type AccessCode = Literal["tabelog_unreachable", "tabelog_unavailable", "tabelog_blocked"]
+"""The kinds of failure to read tabelog.com that a tool reports."""
+
+
+class GenreCrawlError(TabelogError):
+    """A genre list could not be read and the crawl is over: the genre may be in it."""
+
+    def __init__(self, path: str, code: AccessCode) -> None:
+        """Remember the kind of the latest failure."""
+        self.code: AccessCode = code
+        super().__init__(path, f"a genre list could not be read ({code})")

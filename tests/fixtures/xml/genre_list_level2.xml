@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<items>
+<item name="すべて" optval="0" />
+<item name="ジャンル1" optval="GENRE1" />
+<item name="ジャンル2" optval="GENRE2" />
+<item name="ジャンル3" optval="GENRE3" />
+<item name="ジャンル4" optval="GENRE4" />
+<item name="ジャンル5" optval="GENRE5" />
+</items>
