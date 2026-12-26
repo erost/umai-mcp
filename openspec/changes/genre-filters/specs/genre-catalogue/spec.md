@@ -138,12 +138,17 @@ The tree SHALL be complete when the six broad lists are stored and every list th
 - **THEN** it is not found
 
 ### Requirement: A tool lists the genres
-The server SHALL provide a tool `list_genres` with no argument. It SHALL return every stored genre with its parent and without codes, a name on nodes of different branches once for each, with its own parent, and SHALL send no request to tabelog.com. While the crawl is incomplete it SHALL say so, and how far it has got; with nothing stored it SHALL fail as `genres_loading`.
+The server SHALL provide a tool `list_genres` with no argument. It SHALL return every stored genre with its parent and without codes, a name on nodes of different branches once for each, with its own parent, and SHALL send no request to tabelog.com. While the crawl is incomplete it SHALL say so, and how far it has got; with nothing stored it SHALL fail as `genres_loading`, or as the kind of the latest failure once the crawl is over with failed lists.
 
 #### Scenario: Listing the genres
 - **GIVEN** the tree has been learnt
 - **WHEN** `list_genres` is called
 - **THEN** it returns every stored genre with its parent, a name in two branches once for each, and no request is sent
+
+#### Scenario: Listing with nothing stored, crawl failed
+- **GIVEN** nothing is stored and the first crawl is over with every broad list failed with `tabelog_blocked`
+- **WHEN** `list_genres` is called
+- **THEN** it fails as `tabelog_blocked`, not as `genres_loading`
 
 #### Scenario: A name in two branches
 - **GIVEN** a name is on nodes of two branches

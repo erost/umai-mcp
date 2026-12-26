@@ -408,12 +408,28 @@ async def test_a_genre_that_disagrees_with_the_category_is_an_invalid_genre(
 
 
 @pytest.mark.anyio
-async def test_a_genre_that_is_not_text_is_an_invalid_genre(tmp_path: Path) -> None:
+@pytest.mark.parametrize("genre", ["", "   ", True, 123, ["ジャンル丁"], {"name": "ジャンル丁"}])
+async def test_a_genre_that_is_not_a_name_is_an_invalid_genre(
+    tmp_path: Path, genre: object
+) -> None:
     learnt(tmp_path)
 
-    result, _ = await genre_call({**POINT, "genre": ""}, tmp_path)
+    result, requests = await genre_call({**POINT, "genre": genre}, tmp_path)
 
     assert error_of(result) == {"error": "invalid_query", "fields": ["genre"]}
+    assert requests == []
+
+
+@pytest.mark.anyio
+async def test_a_genre_that_disagrees_with_the_category_starts_no_crawl(tmp_path: Path) -> None:
+    learnt(tmp_path, skip=("RC0101",))  # a list is missing: a crawl is due
+
+    result, requests = await genre_call(
+        {**POINT, "genre": "ジャンル丙", "category": "ramen"}, tmp_path
+    )
+
+    assert error_of(result) == {"error": "invalid_query", "fields": ["genre"]}
+    assert requests == []
 
 
 @pytest.mark.anyio

@@ -34,8 +34,8 @@ coordinates are only approximate, widen `distance` to cover the error.
 A station, an area or a city by name is better searched with `search_restaurants`, which
 also takes a genre. This tool takes `category` (a broad kind of place), `genre` and the
 dinner budget, but no lunch. `genre` is a Japanese genre name exactly as `list_genres`
-gives it (寿司 for sushi): call `list_genres` first when you do not know the name, once per
-conversation is enough. A genre sets its category, so a different `category` is an error.
+gives it: call `list_genres` first when you do not know the name, once per conversation
+is enough. A genre sets its category, so a different `category` is an error.
 `sort` is `standard` or `ranking`.
 
 A place can be in several categories and genres (a restaurant that is also a bar), so the
@@ -64,6 +64,9 @@ A search takes about 3 s.\
 
 LATITUDE = WithJsonSchema({"type": "number", "minimum": -90, "maximum": 90})
 LONGITUDE = WithJsonSchema({"type": "number", "minimum": -180, "maximum": 180})
+GENRE = WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "null"}]})
+"""The genre is typed `object` like the other free arguments, so a value that is not text is an
+`invalid_query` naming `genre` and not the SDK's own message."""
 DISTANCE = WithJsonSchema(
     {
         "type": "integer",
@@ -95,8 +98,9 @@ def register(server: MCPServer[AppContext]) -> None:
             Field(description="Only this broad kind of place"),
         ] = None,
         genre: Annotated[
-            str | None,
-            Field(description="Only this genre: a Japanese name from list_genres, e.g. 寿司"),
+            object,
+            GENRE,
+            Field(description="Only this genre: a Japanese name exactly as list_genres gives it"),
         ] = None,
         sort: Annotated[str, one_of(PointSort), Field(description="Result order")] = (
             PointSort.STANDARD.value

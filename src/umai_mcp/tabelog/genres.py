@@ -206,24 +206,30 @@ class GenreCatalogue:
 
     # --- resolution -----------------------------------------------------------------
 
-    def resolve(self, genre: object) -> GenreRef:
+    def resolve(self, genre: object, category: PointCategory | None = None) -> GenreRef:
         """Return the genre named `genre`, matched exactly after NFKC normalisation.
 
         A name on several nodes of one branch is one genre, the shallowest. Raises
-        `InvalidQueryError` (naming `genre`) for a value that is not a name,
-        `GenreAmbiguousError` for a name in different branches, and, for a name found
-        nowhere, `GenresLoadingError`, `GenreCrawlError` or `GenreNotFoundError` (see
-        `_unresolved`). Starts a crawl when a list is due.
+        `InvalidQueryError` (naming `genre`) for a value that is not a name, or for a genre
+        that is not in `category`; `GenreAmbiguousError` for a name in different branches; and,
+        for a name found nowhere, `GenresLoadingError`, `GenreCrawlError` or
+        `GenreNotFoundError` (see `_unresolved`). Starts a crawl when a list is due, except
+        for a request that is invalid anyway: it sends nothing.
         """
         if not isinstance(genre, str) or not (name := normalize_text(genre)):
             msg = "genre must be a Japanese genre name, as listed by list_genres"
             raise InvalidQueryError(WHAT, msg, fields=("genre",))
-        self.touch()
         by_branch: dict[str, tuple[StoredGenre, tuple[str, ...]]] = {}
         for node in self._store.named(name):
             chain = self._chain(node)
             if chain is not None:
                 by_branch.setdefault(chain[0], (node, chain))  # nodes come shallowest first
+        if len(by_branch) == 1 and category is not None:
+            found = _category_of(next(iter(by_branch)))
+            if found != category:
+                msg = f"the genre is in category {found}, not {category}"
+                raise InvalidQueryError(WHAT, msg, fields=("genre",))
+        self.touch()
         if not by_branch:
             raise self._unresolved()
         if len(by_branch) > 1:

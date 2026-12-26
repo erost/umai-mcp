@@ -226,10 +226,7 @@ async def run_point_search(  # noqa: PLR0913 - the search's collaborators, then 
         if genres is None:  # a caller that offers `genre` must hold the tree
             msg = "a genre search needs the genre catalogue"
             raise TypeError(msg)
-        found = genres.resolve(genre)
-        if chosen is not None and chosen != found.category:
-            msg = f"genre {found.name} is not in category {chosen}"
-            raise InvalidQueryError(WHAT, msg, fields=("genre",))
+        found = genres.resolve(genre, chosen)  # a genre that is not in `chosen` is invalid
         codes = found.codes
         note = REFRESH_NOTE if found.stale else None
 
