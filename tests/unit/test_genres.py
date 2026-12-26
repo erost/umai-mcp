@@ -36,14 +36,14 @@ TREE: dict[str, list[tuple[str, str]]] = {
     "SC": [],
     "BC": [],
     "YC": [],
-    "ZZ": [("その他", "ZZ01")],
+    "ZZ": [("ジャンル他", "ZZ01")],
     "RC01": [("子", "RC0101"), ("丑", "RC0102")],
-    "RC02": [("辰", "RC0201"), ("その他", "RC0299"), ("ドリンク", "RC0298")],
+    "RC02": [("辰", "RC0201"), ("ジャンル他", "RC0299"), ("テストカナ", "RC0298")],
     "ZZ01": [],
     "RC0101": [("子", "RC010101"), ("寅", "RC010102")],
     "RC0102": [("卯", "RC010201")],
     "RC0201": [("辰", "RC020101")],
-    "RC0299": [("その他", "RC029901")],
+    "RC0299": [("ジャンル他", "RC029901")],
     "RC0298": [],
 }
 """A site made of invented names: the lists, by the code of the node they are below."""
@@ -513,8 +513,22 @@ async def test_codes_run_from_the_broad_category_down_to_the_genre(rig: Rig) -> 
 async def test_names_are_matched_after_nfkc_normalisation(rig: Rig) -> None:
     rig.stored_all()
 
-    assert rig.genres.resolve("ﾄﾞﾘﾝｸ").name == "ドリンク"  # half-width katakana
+    assert rig.genres.resolve("ﾃｽﾄｶﾅ").name == "テストカナ"  # half-width katakana
     assert rig.genres.resolve("  甲 ").name == "甲"
+
+
+@pytest.mark.anyio
+async def test_a_genre_outside_the_category_is_invalid_and_starts_no_crawl(rig: Rig) -> None:
+    for key in (*BROAD, "RC01", "RC02", "ZZ01"):
+        rig.stored(key)  # lists below them are still to fetch: a crawl is due
+
+    with pytest.raises(InvalidQueryError) as error:
+        rig.genres.resolve("甲", PointCategory.RAMEN)
+
+    assert error.value.fields == ("genre",)
+    assert rig.jobs.waiting == []
+    assert rig.genres.resolve("甲", PointCategory.RESTAURANT).codes == ("RC", "RC01")
+    assert len(rig.jobs.waiting) == 1  # a valid use starts it
 
 
 @pytest.mark.anyio
@@ -522,10 +536,10 @@ async def test_a_name_in_two_branches_is_ambiguous(rig: Rig) -> None:
     rig.stored_all()
 
     with pytest.raises(GenreAmbiguousError) as error:
-        rig.genres.resolve("その他")
+        rig.genres.resolve("ジャンル他")
 
     parents = {(alt.name, alt.parent) for alt in error.value.alternatives}
-    assert parents == {("その他", "乙"), ("その他", "other")}
+    assert parents == {("ジャンル他", "乙"), ("ジャンル他", "other")}
 
 
 @pytest.mark.anyio
@@ -574,9 +588,9 @@ async def test_list_genres_gives_each_genre_with_its_parent_and_no_codes(rig: Ri
         ("卯", "丑"),
         ("乙", "restaurant"),
         ("辰", "乙"),
-        ("その他", "乙"),
-        ("ドリンク", "乙"),
-        ("その他", "other"),
+        ("ジャンル他", "乙"),
+        ("テストカナ", "乙"),
+        ("ジャンル他", "other"),
     ]
     assert result.complete
     assert "RC0101" not in result.model_dump_json()
@@ -587,9 +601,9 @@ async def test_list_genres_gives_each_genre_with_its_parent_and_no_codes(rig: Ri
 async def test_a_name_in_two_branches_is_listed_for_each_with_its_own_parent(rig: Rig) -> None:
     rig.stored_all()
 
-    names = [(e.name, e.parent) for e in rig.genres.list_genres().genres if e.name == "その他"]
+    names = [(e.name, e.parent) for e in rig.genres.list_genres().genres if e.name == "ジャンル他"]
 
-    assert names == [("その他", "乙"), ("その他", "other")]
+    assert names == [("ジャンル他", "乙"), ("ジャンル他", "other")]
 
 
 @pytest.mark.anyio
@@ -615,7 +629,7 @@ async def test_listing_during_the_crawl_says_how_far_it_got(rig: Rig) -> None:
     assert not result.complete
     assert result.progress.lists_stored == 7
     assert result.progress.lists_known == 11
-    assert {e.name for e in result.genres} == {"甲", "乙", "その他", "子", "丑"}
+    assert {e.name for e in result.genres} == {"甲", "乙", "ジャンル他", "子", "丑"}
 
 
 @pytest.mark.anyio

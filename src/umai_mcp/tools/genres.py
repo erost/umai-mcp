@@ -9,14 +9,14 @@ from umai_mcp.tabelog.models import GenreList
 from umai_mcp.tools.errors import failure
 
 DESCRIPTION = """\
-List the genres (寿司, 回転寿司, ピザ, ...) that `search_around_point` takes as its `genre`,
-each with the genre above it. Call it only to find the exact Japanese name of a genre for
+List the genres that `search_around_point` takes as its `genre`, Japanese names each with
+the genre above it. Call it only to find the exact Japanese name of a genre for
 `search_around_point`; once per conversation is enough, and it sends no request to the
 site. It is not for `search_restaurants`, which takes its own genre slugs.
 
 Each entry is a `name` and its `parent`: the genre it is under, or for the first level
 the broad category (`restaurant`, `ramen`, `cafe_sweets`, `bar`, `ryokan`, `other`). A
-name can be under more than one parent (その他): it is listed for each, and a search with
+name can be under more than one parent: it is listed for each, and a search with
 it fails as `genre_ambiguous`. Pick the most specific name that fits what the user asked.
 
 The genres are learnt in the background after the server starts, so the list can be

@@ -122,12 +122,12 @@ is guessed.
 
 ### Genres around a point
 
-`search_around_point` takes a `genre`: a Japanese name such as 寿司 or 回転寿司, exactly as
+`search_around_point` takes a `genre`: a Japanese name exactly as
 `list_genres` gives it (matched after Unicode normalisation, no near-name guessing: the model reads
 the list). A genre sets its category, so a `category` that disagrees is an `invalid_query` naming
 `genre`. `list_genres` takes no argument, sends no request and returns every genre with its parent
-(`和食` > `寿司`; a first-level genre's parent is its broad category), without codes. A name that is
-under more than one parent (その他) is listed for each, and a search with it fails as
+(a first-level genre's parent is its broad category), without codes. A name that is
+under more than one parent is listed for each, and a search with it fails as
 `genre_ambiguous` with the alternatives. The tools' descriptions tell the model to call `list_genres`
 first when it does not know the name, once per conversation. `search_restaurants` keeps its own
 genre slugs.
