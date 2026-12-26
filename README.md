@@ -328,7 +328,7 @@ For example:
 | `UMAI_MCP_CACHE_TTL` | `600` | Seconds a page stays cached; `0` disables the cache |
 | `UMAI_MCP_SEARCH_MAX_PAGE` | `60` | The highest page a search may ask for, from `1` to `60` (all tabelog.com serves) |
 | `UMAI_MCP_RESTAURANT_CACHE_TTL` | `43200` | Seconds the restaurants a search listed, and the pages read for their details, are kept in memory; `0` keeps nothing |
-| `UMAI_MCP_DATA_DIR` | unset (`/data` in the image) | Directory for the location catalogue, kept across restarts; unset keeps it in memory |
+| `UMAI_MCP_DATA_DIR` | **required**, no default (`/data` in the image) | Directory where the server keeps what it learns (the location catalogue), across restarts. The server stops at startup without it. `mise run run` uses `./data` |
 | `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location list, or a name's suggestions, stays current before it is fetched again |
 
 When exposing the HTTP transport under another hostname, add it to `UMAI_MCP_ALLOWED_HOSTS`.
@@ -347,6 +347,21 @@ mise run setup      # dependencies + git pre-commit hook
 mise run check      # lint, typecheck, tests
 mise run docker:build && mise run docker:smoke
 mise run test -m live    # opt-in: real requests to tabelog.com (see tests/live/)
+```
+
+`UMAI_MCP_DATA_DIR` is required: the server stops at startup without it, with one line saying so.
+`mise run run` sets it to `./data` (git-ignored). To run from a checkout in an MCP client:
+
+```json
+{
+  "mcpServers": {
+    "umai": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/umai-mcp", "umai-mcp"],
+      "env": { "UMAI_MCP_DATA_DIR": "/path/to/umai-data" }
+    }
+  }
+}
 ```
 
 Parser fixtures in `tests/fixtures/html/` are synthetic: they keep the structure the

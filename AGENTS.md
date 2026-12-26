@@ -58,7 +58,7 @@ src/umai_mcp/
     locations_api.py    the JSON location lists: which one a level needs, and readers (no I/O)
     resolver.py         LocationResolver: exact names through suggestions and redirects
     paths.py            location paths and codes (links, breadcrumbs, redirects)
-    catalogue_store.py  SQLite storage of the catalogue in UMAI_MCP_DATA_DIR (or in memory)
+    catalogue_store.py  SQLite storage of the catalogue in UMAI_MCP_DATA_DIR (required; in memory only in tests)
     text.py     text normalisation
     parsers/    pure functions: HTML -> models, no I/O
       restaurant_list.py   list page (`…/rstLst/…`) -> SearchResults

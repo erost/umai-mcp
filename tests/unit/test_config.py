@@ -128,3 +128,10 @@ def test_search_max_page_must_be_a_whole_number_from_1_to_60(
 
     with pytest.raises(ValidationError):
         Settings()
+
+
+@pytest.mark.parametrize("value", ["", " ", "\t"])
+def test_an_empty_data_dir_is_unset(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("UMAI_MCP_DATA_DIR", value)
+
+    assert Settings().data_dir is None

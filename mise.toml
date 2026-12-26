@@ -39,6 +39,7 @@ depends = ["lint", "typecheck", "test"]
 [tasks.run]
 description = "Run the MCP server locally (configure with UMAI_MCP_* env vars)"
 run = "uv run --locked umai-mcp"
+env = { UMAI_MCP_DATA_DIR = "data" }  # git-ignored: a checkout needs no setup
 
 [tasks."docker:build"]
 description = "Build the image for one platform (IMAGE, default umai-mcp:dev; PLATFORM, default native)"
