@@ -66,16 +66,21 @@ A genre name SHALL be matched exactly after NFKC normalisation. A name on severa
 - **WHEN** a name is on nodes in two different branches
 - **THEN** it is ambiguous, with both nodes and their parents
 
-### Requirement: A failed fetch stops the crawl and is tried again
-Every list SHALL be fetched through the client, with its pacing, cache and robots.txt check. A fetch that fails SHALL stop the crawl, keep the stored lists and be recorded as `tabelog_blocked` (a challenge), `tabelog_unreachable` (the network) or `tabelog_unavailable` (an unreadable answer).
+### Requirement: A failed fetch stops the crawl and is logged
+Every list SHALL be fetched through the client, with its pacing, cache and robots.txt check. A fetch that fails SHALL stop the crawl, keep the stored lists and be recorded as `tabelog_blocked` (a challenge), `tabelog_unreachable` (the network) or `tabelog_unavailable` (an unreadable answer). The failure SHALL be logged as a warning with its kind and the time kept in memory, and nothing SHALL retry it on its own.
 
 #### Scenario: A list fails
 - **GIVEN** the crawl has stored the broad lists
 - **WHEN** the fetch of a level-1 list is answered with a challenge
-- **THEN** the crawl stops, the stored lists are kept, and the failure is recorded as `tabelog_blocked`
+- **THEN** the crawl stops, the stored lists are kept, a warning is logged, and the failure is recorded as `tabelog_blocked`
 
-### Requirement: A failed crawl is tried again by use, not at once
-A genre search or `list_genres` call that finds the tree incomplete SHALL start a new crawl, but not within `UMAI_MCP_GENRE_RETRY_INTERVAL` seconds (default 3,600) of the last failed crawl of this process; a server start has no such failure. A value that is not a number above 0 SHALL be a configuration error.
+#### Scenario: Nothing retries on its own
+- **GIVEN** the last crawl stopped on a failure
+- **WHEN** a day passes with no genre search and no `list_genres` call
+- **THEN** no request is sent to tabelog.com
+
+### Requirement: A failed crawl is tried again only by use, not at once
+A genre search or `list_genres` call that finds the tree incomplete SHALL start a new crawl, but not within `UMAI_MCP_GENRE_RETRY_INTERVAL` seconds (default and minimum 1,800) of the last failed crawl of this process; a server start has no such failure. A smaller value or one that is not a number SHALL be a configuration error.
 
 #### Scenario: Tried again
 - **GIVEN** the last crawl stopped on a failure more than the retry interval ago
@@ -83,7 +88,7 @@ A genre search or `list_genres` call that finds the tree incomplete SHALL start 
 - **THEN** a crawl starts and fetches only the lists not stored
 
 #### Scenario: Not tried again at once
-- **GIVEN** the retry interval is 3,600 seconds and the last crawl stopped on a failure 10 minutes ago
+- **GIVEN** the retry interval is 1,800 seconds and the last crawl stopped on a failure 10 minutes ago
 - **WHEN** a genre search finds the tree incomplete
 - **THEN** no crawl starts
 
@@ -93,7 +98,7 @@ A genre search or `list_genres` call that finds the tree incomplete SHALL start 
 - **THEN** the crawl starts at once
 
 #### Scenario: The interval is a setting
-- **WHEN** `UMAI_MCP_GENRE_RETRY_INTERVAL` is `0` or not a number
+- **WHEN** `UMAI_MCP_GENRE_RETRY_INTERVAL` is `60`, which is under 1,800, or not a number
 - **THEN** startup fails with a configuration error naming it
 
 ### Requirement: The tree is complete when all its lists are stored
