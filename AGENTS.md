@@ -121,7 +121,7 @@ Everything goes through mise tasks; CI runs the same ones.
 - `ci.yml` runs on pull requests and `main`: `check`, `docker:build`, `docker:smoke`. It never publishes.
 - `release.yml` runs only on `vX.Y.Z` tags: `release:verify`, `check`, build and smoke-test each platform, then publishes
   `ghcr.io/erost/umai-mcp:X.Y.Z` and `:X.Y` (amd64 + arm64, provenance + SBOM). There is no `latest` tag.
-- Releasing: bump `version` in `pyproject.toml` in a PR, merge, then tag the merge commit `vX.Y.Z` and push the tag.
+- Releasing: bump `version` in `pyproject.toml` and add the release to `CHANGELOG.md` in a PR, merge, then tag the merge commit `vX.Y.Z` and push the tag.
 - Workflows only set up the environment; project logic belongs in mise tasks.
 - `main` is protected and requires CI; only maintainers may push `v*` tags.
 
