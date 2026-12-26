@@ -818,3 +818,39 @@ async def test_search_restaurants_a_radius_with_a_name_of_another_kind_sends_no_
 
     assert json.loads(error_text(result)) == {"error": "invalid_query", "fields": ["radius"]}
     assert requests == []
+
+
+@pytest.mark.anyio
+async def test_search_restaurants_routes_to_the_point_search_and_hands_over() -> None:
+    async with Client(create_server(Settings())) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    description = " ".join((tools["search_restaurants"].description or "").split())
+    # Capabilities and the other tool's limits
+    for fact in (
+        "`radius`",
+        "`review_count`",
+        "`new_open`",
+        "`search_around_point`",
+        "coordinates",
+        "`distance_m`",
+        "`list_genres`",
+        "slugs",
+        "never converted",
+        "not a circle",
+        "not nearest first",
+    ):
+        assert fact in description
+    # Asking when a place-tree name is only "near", and not for a landmark
+    assert 'only as "near"' in description
+    assert "landmark, an address or a shop goes" in description
+    # Handover on a partial result: only what a point search can recover
+    assert "`partial`" in description
+    assert "never for `meal`, `radius`, `review_count` or `new_open`" in description
+    # A blocked page 1 may be handed over, a later page may not
+    page_one, later = description.split("`tabelog_blocked` answers page 1")[1].split("a later page")
+    assert "search failed" in page_one
+    assert "`search_around_point`" in page_one
+    assert "without offering `search_around_point`" in later
+    for word in ("cloudflare", "solver"):
+        assert word not in description.lower()

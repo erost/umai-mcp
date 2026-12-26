@@ -59,6 +59,24 @@ Errors are a JSON object with an `error` code: `location_not_found` and
 fault, e.g. a `page` that does not exist), `tabelog_unreachable`, `tabelog_unavailable`
 or `tabelog_blocked` (also when a page after the first could not be retrieved).
 
+`search_around_point` is the other search: it takes coordinates (the user's position, a
+landmark, an address, a shop) and searches a box around them, `distance` 100 to 5000 m,
+with `distance_m` on each restaurant. It has no lunch, no station `radius` and only the
+`standard` and `ranking` sorts, and the box is not a circle and not nearest first. When
+the user gives a station, area, city or town only as "near" them and both searches fit,
+ask whether to search the place or the coordinates; a landmark, an address or a shop goes
+straight to `search_around_point`. Its genres are Japanese names from `list_genres`, not
+this tool's `genre` slugs, and a value is never converted between the two.
+
+When `status` is `partial` and you have coordinates, you may offer `search_around_point`
+only if every criterion that was lost is a genre, the `standard` or `ranking` sort or a
+dinner budget; never for `meal`, `radius`, `review_count` or `new_open`. When
+`tabelog_blocked` answers page 1, tell the user the search failed and, with coordinates,
+you may offer `search_around_point`. When it answers a later page, say that page could
+not be retrieved and offer to try again, without offering `search_around_point`, whose
+box and order differ. If you move a search to it, tell the user the results are a box,
+not a circle, may include restaurants beyond `distance` and are not nearest first.
+
 A search takes about 3 s, longer when tabelog.com challenges the request, plus a
 few seconds the first time a place name is looked up.\
 """

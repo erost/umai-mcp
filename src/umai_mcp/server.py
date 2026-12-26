@@ -32,8 +32,9 @@ INSTRUCTIONS = (
     "Search restaurants on tabelog.com. Places are named in Japanese: translate romaji "
     "(Ebisu station -> 恵比寿駅) and use find_locations when a name is ambiguous. "
     "get_restaurant_details gives one restaurant's page details, by id or URL from a search. "
-    "search_around_point finds restaurants around coordinates (the user's position, a landmark); "
-    "list_genres gives the genre names it takes."
+    "A place by name (a station, area, city or town) uses search_restaurants; coordinates (the "
+    "user's position, a landmark, an address) use search_around_point, whose genre names come "
+    "from list_genres."
 )
 
 

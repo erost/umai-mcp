@@ -32,12 +32,20 @@ your host's location tool if it has one; otherwise ask the user where they are. 
 coordinates you know for it, or look them up if you can, or ask the user. When the
 coordinates are only approximate, widen `distance` to cover the error.
 
-A station, an area or a city by name is better searched with `search_restaurants`, which
-also takes a genre. This tool takes `category` (a broad kind of place), `genre` and the
-dinner budget, but no lunch. `genre` is a Japanese genre name exactly as `list_genres`
-gives it: call `list_genres` first when you do not know the name, once per conversation
-is enough. A genre sets its category, so a different `category` is an error.
-`sort` is `standard` or `ranking`.
+A name on tabelog.com's place tree (a station, an area, a city or a town) is better
+searched with `search_restaurants`, which also has lunch (`meal`), a station `radius` and
+the `review_count` and `new_open` sorts: this tool has none of them. When the user gives
+such a name only as "near" them and both searches fit, ask whether to search the place
+tree or the coordinates; a landmark, an address or a shop needs no question. A search
+moved here from `search_restaurants` is a box around the point: tell the user it is not a
+circle, may include restaurants beyond `distance` and is not nearest first.
+
+This tool takes `category` (a broad kind of place), `genre` and the dinner budget.
+`genre` is a Japanese genre name exactly as `list_genres` gives it, not one of the genre
+slugs of `search_restaurants`, and a value is never converted between the two: call
+`list_genres` first when you do not know the name, once per conversation is enough. A
+genre sets its category, so a different `category` is an error. `sort` is `standard` or
+`ranking`.
 
 A place can be in several categories and genres (a restaurant that is also a bar), so the
 totals of sibling categories or genres do not add up to their parent's. Only the first
