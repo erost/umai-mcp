@@ -19,6 +19,7 @@ from typing import Any, Self
 import structlog
 
 from umai_mcp.config import Settings
+from umai_mcp.metrics import SOURCE_GENRE_CRAWL, source
 from umai_mcp.tabelog.client import TabelogClient
 from umai_mcp.tabelog.errors import (
     AccessCode,
@@ -94,6 +95,8 @@ class GenreCatalogue:
         self._spawn = spawn
         self._failed: dict[str, _Failure] = {}
         self._running = False
+        self.complete = self.is_complete()
+        """`is_complete` as of the last list stored, readable from any thread (the store is not)."""
 
     @classmethod
     def from_settings(
@@ -150,6 +153,7 @@ class GenreCatalogue:
         log.info("genres.crawl_done", fetched=fetched, failed=failed)
 
     async def _run(self) -> None:
+        source.set(SOURCE_GENRE_CRAWL)  # this task's reads are the crawl's, not a tool's
         try:
             await self.crawl()
         except Exception:
@@ -162,6 +166,7 @@ class GenreCatalogue:
         items = parse_genre_list(page)
         self._store.replace_list(key, depth, items, self._clock())
         self._failed.pop(key, None)
+        self.complete = self.is_complete()
 
     def _fail(self, key: str, error: TabelogError) -> None:
         code = _failure_code(error)

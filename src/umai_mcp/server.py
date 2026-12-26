@@ -3,18 +3,22 @@
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from typing import Any
+from wsgiref.simple_server import WSGIServer
 
 import anyio
 import structlog
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from prometheus_client import start_http_server
 
-from umai_mcp import __version__
+from umai_mcp import __version__, metrics
 from umai_mcp.app import AppContext
 from umai_mcp.config import Settings
 from umai_mcp.tabelog.catalogue import LocationCatalogue
+from umai_mcp.tabelog.catalogue_store import FILE_NAME as CATALOGUE_FILE
 from umai_mcp.tabelog.catalogue_store import CatalogueStore
 from umai_mcp.tabelog.client import TabelogClient
+from umai_mcp.tabelog.genre_store import FILE_NAME as GENRES_FILE
 from umai_mcp.tabelog.genre_store import GenreStore
 from umai_mcp.tabelog.genres import GenreCatalogue
 from umai_mcp.tabelog.resolver import LocationResolver
@@ -56,13 +60,21 @@ def create_server(
             )
         store = CatalogueStore.open(settings.data_dir)
         genre_store = GenreStore.open(settings.data_dir)
+        endpoint: WSGIServer | None = None
         try:
+            endpoint = start_metrics(settings)
             async with client_factory(settings) as client, anyio.create_task_group() as tasks:
 
                 def spawn(job: Callable[[], Coroutine[Any, Any, None]]) -> None:
                     tasks.start_soon(job)
 
                 catalogue = GenreCatalogue.from_settings(client, genre_store, settings, spawn=spawn)
+                if settings.data_dir is not None:
+                    metrics.SERVER.stores = {
+                        "catalogue": settings.data_dir / CATALOGUE_FILE,
+                        "genres": settings.data_dir / GENRES_FILE,
+                    }
+                metrics.SERVER.tree_complete = lambda: catalogue.complete
                 if settings.genre_mode == "startup":
                     catalogue.touch()  # the crawl runs in the background; tools answer meanwhile
                 yield AppContext(
@@ -75,6 +87,11 @@ def create_server(
                 )
                 tasks.cancel_scope.cancel()  # a crawl in progress ends with the server
         finally:
+            metrics.SERVER.stores = {}
+            metrics.SERVER.tree_complete = None
+            if endpoint is not None:
+                endpoint.shutdown()
+                endpoint.server_close()
             genre_store.close()
             store.close()
 
@@ -90,6 +107,27 @@ def create_server(
     point.register(server)
     genres.register(server)
     return server
+
+
+def start_metrics(settings: Settings) -> WSGIServer | None:
+    """Serve the metrics on `UMAI_MCP_METRICS_PORT`, if set and the transport is HTTP.
+
+    On stdio the setting is ignored with a warning. A port that is taken fails startup.
+    """
+    if settings.metrics_port is None:
+        return None
+    if settings.transport != "streamable-http":
+        log.warning(
+            "metrics.ignored",
+            setting="UMAI_MCP_METRICS_PORT",
+            detail="metrics are served only with the streamable-http transport",
+        )
+        return None
+    endpoint, _thread = start_http_server(
+        settings.metrics_port, addr=settings.host, registry=metrics.REGISTRY
+    )
+    log.info("metrics.serving", port=settings.metrics_port)
+    return endpoint
 
 
 def transport_security(settings: Settings) -> TransportSecuritySettings:

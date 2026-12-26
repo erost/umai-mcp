@@ -360,6 +360,38 @@ For example:
 {"error": "tabelog_unreachable"}
 ```
 
+### Metrics
+
+With `UMAI_MCP_METRICS_PORT` set (and `UMAI_MCP_TRANSPORT=streamable-http`), the server serves
+Prometheus metrics, in the text format, on that port. It is another port than the MCP one, bound to
+`UMAI_MCP_HOST`; unset, nothing is served, and on `stdio` the setting is ignored with a warning.
+Counting costs nothing to tool calls and sends no request to tabelog.com.
+
+| Metric | Labels | |
+|---|---|---|
+| `umai_mcp_tool_calls_total` | `tool`, `outcome` | Calls by how they ended: `ok`, or the `error` code (`invalid_query`, `location_not_found`, `tabelog_unavailable`, `genres_loading`, ...), `unexpected` for a bug |
+| `umai_mcp_tabelog_requests_total` | `kind`, `source`, `outcome` | Reads from tabelog.com, once however many HTTP requests they took. `kind`: `page`, `json`, `map`, `redirect`. `source`: `tool`, or `genre_crawl` for the background genre crawl. `outcome`: `ok`, `not_found`, `unreachable`, `upstream`, `unparseable`, `challenged`, `refused` |
+| `umai_mcp_tabelog_cache_hits_total` | `kind` | Reads answered from the cache (not in the requests above) |
+| `umai_mcp_challenges_total` | `result` | Challenges met by a read: `solved`, `solver_failed`, `still_challenged`, `solver_off`, `not_retried` (a solver is set but that kind of read never uses it). With a solver set, alert on `solver_failed` and `still_challenged` |
+| `umai_mcp_store_size_bytes` | `store` | `catalogue` and `genres`: the database and its write-ahead log, read at each scrape |
+| `umai_mcp_genre_tree_complete` | | 1 when the genre tree is complete, else 0 |
+| `process_cpu_seconds_total`, `process_resident_memory_bytes` | | The process's CPU time and memory: **Linux only** (none on macOS) |
+
+No response times or histograms, and no label ever holds a coordinate, name, query, id or path.
+`unparseable` counts only a JSON read whose answer is not JSON; a page or map that no longer parses
+shows as the tool outcome `tabelog_unavailable`, so alert on that.
+
+```yaml
+scrape_configs:
+  - job_name: umai-mcp
+    static_configs:
+      - targets: ["umai-mcp:9100"]   # UMAI_MCP_METRICS_PORT=9100
+```
+
+The endpoint has no authentication or TLS and serves any path: keep it on a private network and
+**do not expose the port publicly**. [`compose.yaml`](compose.yaml) does not publish it; a Prometheus
+on the same compose network reaches it by the service name.
+
 ### Configuration
 
 | Variable | Default | |
@@ -379,6 +411,7 @@ For example:
 | `UMAI_MCP_RESTAURANT_CACHE_TTL` | `43200` | Seconds the restaurants a search listed, and the pages read for their details, are kept in memory; `0` keeps nothing |
 | `UMAI_MCP_DATA_DIR` | **required**, no default (`/data` in the image) | Directory where the server keeps what it learns (the location catalogue), across restarts. The server stops at startup without it. `mise run run` uses `./data` |
 | `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location list, or a name's suggestions, stays current before it is fetched again |
+| `UMAI_MCP_METRICS_PORT` | unset (off) | Port of the [metrics](#metrics) endpoint, `1` to `65535`, with `streamable-http` |
 | `UMAI_MCP_GENRE_MODE` | `startup` | When the genre tree is learnt: `startup` crawls in the background at launch, `lazy` at the first genre use. No `off` |
 | `UMAI_MCP_GENRE_MAX_AGE` | `15552000` | Seconds (180 days) a genre list stays current, from its fetch; a stale list is still used and refreshed in the background |
 | `UMAI_MCP_GENRE_RETRY_INTERVAL` | `1800` | Seconds before a genre list that failed is tried again, and only when a genre search or `list_genres` asks. At least `1800` |
