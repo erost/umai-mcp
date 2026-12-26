@@ -41,7 +41,7 @@ A search MAY take a `genre`, a Japanese name of the genre tree. The request SHAL
 - **THEN** no request is sent, and it fails as an invalid query whose fields are `["genre"]`
 
 ### Requirement: A genre that does not resolve is an error
-A `genre` that is on no list of a complete tree SHALL fail as `genre_not_found`, saying so and pointing to `list_genres`; one on nodes of different branches as `genre_ambiguous` with its alternatives; one not found while the tree is incomplete as `genres_loading` with how far the crawl has got, or as the failure that stopped the crawl. No map request SHALL be sent, and no results SHALL be returned with the genre ignored.
+A `genre` that is on no list of a complete tree SHALL fail as `genre_not_found`, saying so and pointing to `list_genres`; one on nodes of different branches as `genre_ambiguous` with its alternatives; one not found while the tree is incomplete as `genres_loading` with how far the crawl has got, or, once the crawl is over with failed lists, as the kind of the latest failure. No map request SHALL be sent, and no results SHALL be returned with the genre ignored.
 
 #### Scenario: The tree is loading
 - **WHEN** a search gives a genre, and the crawl has not stored the list that holds it

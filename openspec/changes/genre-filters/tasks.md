@@ -15,12 +15,12 @@
 - [ ] 2.1 `UMAI_MCP_GENRE_MODE` (`startup` or `lazy`, no `off`), `UMAI_MCP_GENRE_MAX_AGE` (180 days) and `UMAI_MCP_GENRE_RETRY_INTERVAL` (1,800 s, not lower) in `Settings`
 - [ ] 2.2 The crawl: breadth-first, one request at a time, saved per list, resumable, one at a time; started from the lifespan in `startup` mode and by the first genre use in `lazy` mode
 - [ ] 2.3 Refresh of a stale list in the background; replace only on success
-- [ ] 2.4 A failed fetch stops the crawl, is logged and recorded by kind, and nothing retries it on its own; a genre use tries again, not within the retry interval (a start always crawls); completeness is the six broad lists and every list they lead to stored (a stale one counts)
+- [ ] 2.4 A failed list is skipped, marked failed in memory with its kind and time, logged, and the crawl goes on; nothing retries it on its own; a genre use fetches only the lists not stored whose failure is older than the retry interval (a start always crawls); completeness is the six broad lists and every list they lead to stored (a stale one counts)
 - [ ] 2.5 Tests with a mock transport for the order, the resume after an interruption, the modes, the ages, the failure and its retry
 
 ## 3. Resolution and tools
 
-- [ ] 3.1 Resolution: NFKC exact match, the shallowest node of a name down one branch, ambiguity across branches, `genres_loading` while incomplete, the failure's kind when the last crawl failed
+- [ ] 3.1 Resolution: NFKC exact match, the shallowest node of a name down one branch, ambiguity across branches, `genres_loading` while incomplete, the latest failure's kind once the crawl is over with failed lists
 - [ ] 3.2 `search_around_point`: `genre`, the codes of its level, the category it sets, the disagreement error, the three errors, the page-2 check with the genre, and the `note` of a stale list
 - [ ] 3.3 `tools/genres.py`: `list_genres` (a name in two branches listed for each), its description and the incomplete-list message; `server.py` registers it
 - [ ] 3.4 Descriptions: `search_around_point` (list_genres, overlap, the 1,200 limit) and `list_genres`, with no solver or challenge wording
