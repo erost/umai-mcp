@@ -10,6 +10,7 @@ type Transport = Literal["stdio", "streamable-http"]
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 type LogFormat = Literal["auto", "json", "console"]
 type SolverMode = Literal["off", "solve", "reuse"]
+type GenreMode = Literal["startup", "lazy"]
 
 SEARCH_MAX_PAGE = 60
 """How many pages of results tabelog.com serves for one search (1,200 restaurants)."""
@@ -96,6 +97,23 @@ class Settings(BaseSettings):
 
     After that, it is fetched again when a lookup needs it. `0` makes every
     list stale, so the catalogue never rejects a search locally.
+    """
+
+    genre_mode: GenreMode = "startup"
+    """When the genre tree is learnt: `startup` crawls in the background when the server starts
+    (if a list is missing or stale), `lazy` waits for the first genre search or `list_genres`.
+    There is no `off`: the crawl is the only way to learn the tree.
+    """
+
+    genre_max_age: float = Field(default=15_552_000.0, ge=0)
+    """Seconds a genre list stays current (180 days), from its fetch, not renewed by use.
+
+    A stale list is still used and is fetched again in the background.
+    """
+
+    genre_retry_interval: float = Field(default=1_800.0, ge=1_800)
+    """Seconds before a genre list that failed is tried again, and only when a genre search or
+    `list_genres` call asks for it: 30 minutes, which is also the lowest value allowed.
     """
 
     @field_validator("data_dir", mode="before")

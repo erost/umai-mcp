@@ -9,8 +9,16 @@ from structlog.testing import capture_logs
 
 from umai_mcp.config import Settings
 from umai_mcp.tabelog.client import TabelogClient
-from umai_mcp.tabelog.errors import ChallengeBlockedError, InvalidQueryError, ParseError
+from umai_mcp.tabelog.errors import (
+    ChallengeBlockedError,
+    GenresLoadingError,
+    InvalidQueryError,
+    ParseError,
+)
+from umai_mcp.tabelog.genre_store import GenreStore
+from umai_mcp.tabelog.genres import BROAD, GenreCatalogue
 from umai_mcp.tabelog.models import BudgetBand, PointCategory, PointSearchOutcome, PointSort
+from umai_mcp.tabelog.parsers.genre_list import ListedGenre
 from umai_mcp.tabelog.point import (
     GRID,
     LATITUDE_UNITS,
@@ -532,3 +540,190 @@ async def test_the_cache_is_keyed_by_the_snapped_area() -> None:
             )
 
     assert len(handler.paths) == 1
+
+
+# --- genres ---------------------------------------------------------------------------
+
+GENRE_ITEMS = {
+    "RC": [("ジャンル甲", "RC01")],
+    "ZZ": [("ジャンル戊", "ZZ01")],
+    "RC01": [("ジャンル乙", "RC0101")],
+    "RC0101": [("ジャンル丙", "RC010101")],
+}
+
+
+def genre_store(*, age: float = 0.0) -> GenreStore:
+    """A store holding invented lists fetched `age` seconds ago."""
+    store = GenreStore.open(None)
+    for key, items in GENRE_ITEMS.items():
+        depth = 0 if key in BROAD else (1 if len(key) == 4 else 2)
+        listed = [ListedGenre(name=name, code=code) for name, code in items]
+        store.replace_list(key, depth, listed, 1_000_000.0 - age)
+    return store
+
+
+async def genre_search(
+    handler: Map, genre: object, *, page: int = 1, category: object = None, age: float = 0.0
+) -> PointSearchOutcome:
+    store = genre_store(age=age)
+    try:
+        async with handler.client() as client:
+            genres = GenreCatalogue(
+                client, store, max_age=1000.0, retry_interval=1800.0, clock=lambda: 1_000_000.0
+            )
+            return await run_point_search(
+                client,
+                latitude=LATITUDE,
+                longitude=LONGITUDE,
+                page=page,
+                category=category,
+                genre=genre,
+                max_page=MAX_PAGE,
+                genres=genres,
+            )
+    finally:
+        store.close()
+
+
+def test_a_genre_is_sent_as_its_levels_codes_from_the_broad_category() -> None:
+    box = snapped_box(LATITUDE, LONGITUDE, 500)
+
+    path = map_path(
+        box,
+        sort=PointSort.STANDARD,
+        page=1,
+        category=None,
+        budget_min=None,
+        budget_max=None,
+        genre_codes=("RC", "RC01", "RC0101"),
+    )
+
+    query = query_of(path)
+    assert (query["cat0"], query["cat1"], query["cat2"]) == (["RC"], ["RC01"], ["RC0101"])
+    assert "cat3" not in query
+
+
+def test_a_genre_replaces_the_category_parameter_it_implies() -> None:
+    box = snapped_box(LATITUDE, LONGITUDE, 500)
+
+    path = map_path(
+        box,
+        sort=PointSort.STANDARD,
+        page=1,
+        category=PointCategory.RESTAURANT,
+        budget_min=None,
+        budget_max=None,
+        genre_codes=("RC", "RC01"),
+    )
+
+    assert path.count("cat0=") == 1
+
+
+@pytest.mark.anyio
+async def test_a_genre_search_sends_the_genres_codes_from_the_broad_category_down() -> None:
+    handler = serving(answer(3, marker(1)))
+
+    outcome = await genre_search(handler, "ジャンル丙")
+
+    [path] = handler.paths
+    query = query_of(path)
+    assert query["cat0"] == ["RC"]
+    assert query["cat1"] == ["RC01"]
+    assert query["cat2"] == ["RC0101"]
+    assert query["cat3"] == ["RC010101"]
+    assert outcome.total == 3
+    assert outcome.note is None
+
+
+@pytest.mark.anyio
+async def test_a_genre_sets_the_category_and_one_that_agrees_is_accepted() -> None:
+    handler = serving(answer(1, marker(1)))
+
+    await genre_search(handler, "ジャンル戊", category="other")
+
+    assert query_of(handler.paths[0])["cat0"] == ["ZZ"]
+    assert query_of(handler.paths[0])["cat1"] == ["ZZ01"]
+
+
+@pytest.mark.anyio
+async def test_a_category_that_differs_from_the_genres_is_an_invalid_genre() -> None:
+    handler = serving(answer(1, marker(1)))
+
+    with pytest.raises(InvalidQueryError) as error:
+        await genre_search(handler, "ジャンル丙", category="bar")
+
+    assert error.value.fields == ("genre",)
+    assert handler.paths == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("genre", "error"),
+    [
+        ("存在しない", GenresLoadingError),  # the invented tree is not complete: lists are missing
+        (7, InvalidQueryError),
+        ("", InvalidQueryError),
+    ],
+)
+async def test_a_genre_that_does_not_resolve_sends_no_request(
+    genre: object, error: type[Exception]
+) -> None:
+    handler = serving(answer(1, marker(1)))
+
+    with pytest.raises(error):
+        await genre_search(handler, genre)
+
+    assert handler.paths == []
+
+
+@pytest.mark.anyio
+async def test_a_genre_from_a_stale_list_carries_the_refresh_note() -> None:
+    handler = serving(answer(1, marker(1)))
+
+    outcome = await genre_search(handler, "ジャンル乙", age=5000.0)
+
+    assert outcome.note is not None
+    assert "refreshed" in outcome.note
+
+
+@pytest.mark.anyio
+async def test_page_2_of_a_genre_search_with_no_matches_is_checked_with_the_genre() -> None:
+    def serve(_request: httpx2.Request) -> httpx2.Response:
+        return answer(0)  # no sushi: page 2 is empty, and so is page 1 of the same search
+
+    handler = Map(serve)
+
+    outcome = await genre_search(handler, "ジャンル乙", page=2)
+
+    assert outcome.total == 0
+    assert outcome.restaurants == ()
+    assert len(handler.paths) == 2
+    assert all(query_of(path)["cat1"] == ["RC01"] for path in handler.paths)
+    assert query_of(handler.paths[1])["pg"] == ["1"]
+
+
+@pytest.mark.anyio
+async def test_a_page_past_the_end_of_a_genre_search_is_an_invalid_page() -> None:
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        paged = query_of(request.url.raw_path.decode())["pg"] == ["1"]
+        return answer(30, marker(1)) if paged else answer(30)
+
+    handler = Map(serve)
+
+    with pytest.raises(InvalidQueryError) as error:
+        await genre_search(handler, "ジャンル乙", page=9)
+
+    assert error.value.fields == ("page",)
+
+
+@pytest.mark.anyio
+async def test_a_genre_needs_the_catalogue() -> None:
+    async with serving(answer(1, marker(1))).client() as client:
+        with pytest.raises(TypeError):
+            await run_point_search(
+                client,
+                latitude=LATITUDE,
+                longitude=LONGITUDE,
+                genre="ジャンル乙",
+                max_page=MAX_PAGE,
+            )

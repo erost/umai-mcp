@@ -6,7 +6,7 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 > Not affiliated with, endorsed by or sponsored by Kakaku.com, Inc. or Tabelog.
 > 食べログ and Tabelog are trademarks of Kakaku.com, Inc.
 
-> Early stage: four tools so far: a restaurant search, a search around coordinates, a location lookup and a restaurant's details.
+> Early stage: five tools so far: a restaurant search, a search around coordinates, the genres that search takes, a location lookup and a restaurant's details.
 
 ## Tools
 
@@ -20,6 +20,8 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
   [Cloudflare challenges](#cloudflare-challenges)).
 - **`search_around_point`**: restaurants around coordinates: the user's position, a landmark, an
   address. See [Around a point](#around-a-point).
+- **`list_genres`**: the genre names `search_around_point` takes, each with its parent. See
+  [Genres around a point](#genres-around-a-point).
 - **`find_locations`**: looks one place up by its Japanese name, or lists the areas of a
   prefecture, the sub-areas of an area or the stations of a sub-area (see
   [Finding locations](#finding-locations)).
@@ -87,8 +89,9 @@ asked for and those the results reflect).
 `search_around_point` takes `latitude` and `longitude` in degrees and a `distance` in metres (100 to
 5000, 500 by default), and lists the restaurants around that point, 20 at a time, with the total.
 It has `page`, `sort` (`standard` or `ranking`), the dinner `budget_min` / `budget_max` (the bands
-above) and a broad `category` (`restaurant`, `ramen`, `cafe_sweets`, `bar`, `ryokan`, `other`). It has
-no genre and no lunch: use `search_restaurants` for those, and for a station, area or city by name.
+above), a broad `category` (`restaurant`, `ramen`, `cafe_sweets`, `bar`, `ryokan`, `other`) and a
+`genre` (see [Genres around a point](#genres-around-a-point)). It has no lunch: use
+`search_restaurants` for that, and for a station, area or city by name.
 Each restaurant has its summary, as in `search_restaurants`, and `distance_m`: the metres from the
 point.
 
@@ -108,8 +111,50 @@ is guessed.
   logged, cached, kept or put in an error either; distances are computed here, from the exact point.
 - A point with no restaurants, such as one outside Japan, gives a total of 0. A page past the last one
   is an `invalid_query` naming `page`.
+- **Only the first 1,200 results of a query can be read**, whatever the total says: the site serves
+  no more (page 60 at 20 per page), and the tool's `last_page` stops there. To see the rest, narrow
+  the search: a smaller `distance`, a `genre`, a budget.
+- **A place can be in several categories and genres**, so the totals of sibling categories or genres
+  do not add up to their parent's: around Tokyo Tower, 13 % of the places were in two or three of
+  five categories. A `genre` or `category` means "has this".
 - It reads the site's own map search, one request per search, with no solver. That endpoint is not a
   documented API and may change; if it does the tool answers `tabelog_unavailable`.
+
+### Genres around a point
+
+`search_around_point` takes a `genre`: a Japanese name such as 寿司 or 回転寿司, exactly as
+`list_genres` gives it (matched after Unicode normalisation, no near-name guessing: the model reads
+the list). A genre sets its category, so a `category` that disagrees is an `invalid_query` naming
+`genre`. `list_genres` takes no argument, sends no request and returns every genre with its parent
+(`和食` > `寿司`; a first-level genre's parent is its broad category), without codes. A name that is
+under more than one parent (その他) is listed for each, and a search with it fails as
+`genre_ambiguous` with the alternatives. The tools' descriptions tell the model to call `list_genres`
+first when it does not know the name, once per conversation. `search_restaurants` keeps its own
+genre slugs.
+
+The genres are tabelog.com's data and are **not shipped**: the server learns them from the site's
+category lists (the lists its own search form loads), in the background, and keeps them in
+`genres.sqlite3` in `UMAI_MCP_DATA_DIR`.
+
+- **The first crawl is about 140 requests**, one at a time at the usual pace: about 7 minutes at the
+  default 3 s. It needs no solver. It reads the lists level by level and saves each as it arrives,
+  so a name works as soon as its list is stored, and a stopped crawl resumes where it was. Until
+  then a genre that is not stored yet answers `genres_loading`, with how far the crawl has got, and
+  `list_genres` lists what is known and says it is incomplete.
+- **It is repeated once per list age** (180 days), per list and not renewed by use. A stale list is
+  still used, and fetched again in the background; the answer carries a `note` saying so, since a
+  genre the site retired in the meantime may not filter.
+- `UMAI_MCP_GENRE_MODE`: `startup` (the default) crawls when the server starts, so a server that
+  runs always has the tree, and sends those requests even if genres are never used; `lazy` waits for
+  the first genre search or `list_genres`. There is no off.
+- **A list that fails is skipped and logged**, and the crawl goes on with the others (a hiccup
+  costs one list). Nothing retries it on its own: a server nobody uses makes no further request. A
+  genre search or `list_genres` call that finds a list missing or stale fetches those lists again,
+  but not one that failed less than `UMAI_MCP_GENRE_RETRY_INTERVAL` (30 minutes, also the lowest
+  value) ago. A name in a list that failed answers with the kind of the failure (`tabelog_blocked`,
+  `tabelog_unreachable` or `tabelog_unavailable`), not `genre_not_found`.
+- A genre the site does not know is silently ignored by its map search (the answer is unfiltered),
+  so only codes from the stored tree are sent.
 
 ### Place names
 
@@ -178,10 +223,14 @@ themselves through their own MCP client.
   (restaurant information, ratings, reviews, photos), or to build datasets from it. tabelog.com's
   [terms of use](https://tabelog.com/help/rules/) prohibit that. Do not run it as a shared or
   commercial service.
-- **On demand only.** Pages are fetched only when a tool call needs them; there is no crawling and
-  no background fetching. Fetched pages are cached in memory (`UMAI_MCP_CACHE_TTL`, 10 minutes by
-  default) and are gone when the server stops. Only the location catalogue (place names and codes,
-  no restaurant data) is kept on disk, in your own data directory.
+- **On demand, with one exception.** Pages are fetched only when a tool call needs them. The
+  exception is the list of genre names `search_around_point` needs: about 140 small category lists,
+  read in the background at the usual pace (about 7 minutes), once per 180 days, with no restaurant
+  data in them. `UMAI_MCP_GENRE_MODE=lazy` waits for the first genre use instead of starting at
+  launch, and nothing retries a failed list on its own. Fetched pages are cached in memory
+  (`UMAI_MCP_CACHE_TTL`, 10 minutes by default) and are gone when the server stops. Only the
+  location catalogue and the genre lists (place and genre names and codes, no restaurant data) are
+  kept on disk, in your own data directory.
 - **robots.txt.** The server never fetches paths that tabelog.com's
   [robots.txt](https://tabelog.com/robots.txt) disallows for all user agents. The rules are built
   in (last checked 2026-12-11) and updated when the site changes them.
@@ -330,6 +379,9 @@ For example:
 | `UMAI_MCP_RESTAURANT_CACHE_TTL` | `43200` | Seconds the restaurants a search listed, and the pages read for their details, are kept in memory; `0` keeps nothing |
 | `UMAI_MCP_DATA_DIR` | **required**, no default (`/data` in the image) | Directory where the server keeps what it learns (the location catalogue), across restarts. The server stops at startup without it. `mise run run` uses `./data` |
 | `UMAI_MCP_CATALOGUE_MAX_AGE` | `2592000` | Seconds (30 days) a location list, or a name's suggestions, stays current before it is fetched again |
+| `UMAI_MCP_GENRE_MODE` | `startup` | When the genre tree is learnt: `startup` crawls in the background at launch, `lazy` at the first genre use. No `off` |
+| `UMAI_MCP_GENRE_MAX_AGE` | `15552000` | Seconds (180 days) a genre list stays current, from its fetch; a stale list is still used and refreshed in the background |
+| `UMAI_MCP_GENRE_RETRY_INTERVAL` | `1800` | Seconds before a genre list that failed is tried again, and only when a genre search or `list_genres` asks. At least `1800` |
 
 When exposing the HTTP transport under another hostname, add it to `UMAI_MCP_ALLOWED_HOSTS`.
 

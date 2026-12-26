@@ -24,6 +24,55 @@ def test_defaults() -> None:
     assert settings.catalogue_max_age == 2_592_000.0
     assert settings.restaurant_cache_ttl == 43_200.0
     assert settings.search_max_page == 60
+    assert settings.genre_max_age == 15_552_000.0  # 180 days
+    assert settings.genre_retry_interval == 1_800.0
+
+
+def test_the_genre_tree_is_learnt_at_startup_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("UMAI_MCP_GENRE_MODE")  # the test suite sets it to lazy
+
+    assert Settings().genre_mode == "startup"
+
+
+@pytest.mark.parametrize("mode", ["startup", "lazy"])
+def test_the_genre_modes(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    monkeypatch.setenv("UMAI_MCP_GENRE_MODE", mode)
+
+    assert Settings().genre_mode == mode
+
+
+@pytest.mark.parametrize("mode", ["off", "", "never", "Startup"])
+def test_there_is_no_off_for_the_genre_crawl(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    monkeypatch.setenv("UMAI_MCP_GENRE_MODE", mode)
+
+    with pytest.raises(ValidationError, match="genre_mode"):
+        Settings()
+
+
+def test_the_genre_ages_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UMAI_MCP_GENRE_MAX_AGE", "3600")
+    monkeypatch.setenv("UMAI_MCP_GENRE_RETRY_INTERVAL", "7200")
+
+    settings = Settings()
+
+    assert (settings.genre_max_age, settings.genre_retry_interval) == (3600.0, 7200.0)
+
+
+@pytest.mark.parametrize("value", ["60", "1799", "0", "-5", "soon"])
+def test_the_retry_interval_cannot_be_under_30_minutes_or_not_a_number(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("UMAI_MCP_GENRE_RETRY_INTERVAL", value)
+
+    with pytest.raises(ValidationError, match="genre_retry_interval"):
+        Settings()
+
+
+def test_the_genre_max_age_cannot_be_negative(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UMAI_MCP_GENRE_MAX_AGE", "-1")
+
+    with pytest.raises(ValidationError, match="genre_max_age"):
+        Settings()
 
 
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:

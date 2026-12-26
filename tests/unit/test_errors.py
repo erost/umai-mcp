@@ -1,4 +1,9 @@
-from umai_mcp.tabelog.errors import RestaurantNotFoundError, TabelogError, UpstreamError
+from umai_mcp.tabelog.errors import (
+    GenreCrawlError,
+    RestaurantNotFoundError,
+    TabelogError,
+    UpstreamError,
+)
 from umai_mcp.tools.errors import error_text
 
 
@@ -22,3 +27,9 @@ def test_a_missing_restaurant_has_its_own_code() -> None:
     error = RestaurantNotFoundError("/tokyo/rstdtl/99999999/", "no restaurant has this id")
 
     assert error_text(error) == '{"error": "restaurant_not_found"}'
+
+
+def test_a_genre_that_may_be_in_a_failed_list_reports_the_failures_kind() -> None:
+    error = GenreCrawlError("genre", "tabelog_blocked")
+
+    assert error_text(error) == '{"error": "tabelog_blocked"}'

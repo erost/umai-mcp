@@ -15,3 +15,6 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in os.environ:
         if name.startswith("UMAI_MCP_"):
             monkeypatch.delenv(name)
+    # The crawl would send requests that tests of other things do not expect; tests of the
+    # startup mode ask for it with `Settings(genre_mode="startup")`.
+    monkeypatch.setenv("UMAI_MCP_GENRE_MODE", "lazy")

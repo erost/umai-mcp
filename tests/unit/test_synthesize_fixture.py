@@ -1,9 +1,17 @@
 import pytest
 from selectolax.lexbor import LexborHTMLParser
-from synthesize_fixture import MAP_CENTRE, MAP_SPREAD, Options, synthesize, synthesize_map
+from synthesize_fixture import (
+    MAP_CENTRE,
+    MAP_SPREAD,
+    Options,
+    synthesize,
+    synthesize_genre_list,
+    synthesize_map,
+)
 
 from umai_mcp.tabelog.models import Location, Page, Place, SearchResults
 from umai_mcp.tabelog.parsers.breadcrumb import read_breadcrumb
+from umai_mcp.tabelog.parsers.genre_list import parse_genre_list
 from umai_mcp.tabelog.parsers.point_map import parse_point_map
 from umai_mcp.tabelog.parsers.restaurant_list import parse_restaurant_list
 from umai_mcp.tabelog.parsers.restaurant_page import parse_restaurant_page
@@ -383,3 +391,35 @@ def test_map_options_and_seed() -> None:
 
 def test_an_answer_with_no_count_is_synthesized_as_empty() -> None:
     assert 'cnt="0"' in synthesize_map("<markers></markers>", Options())
+
+
+REAL_GENRES = """<?xml version="1.0" encoding="utf-8" ?>
+<items>
+<item name="すべて" optval="0" />
+<item name="本物の寿司" optval="RC010201" />
+<item name="本物の回転寿司" optval="RC010202" />
+</items>
+"""
+
+
+def test_a_genre_list_keeps_what_the_parser_reads_with_generated_names_and_codes() -> None:
+    fixture = synthesize_genre_list(REAL_GENRES, Options())
+
+    for real in ("本物", "寿司", "RC01"):
+        assert real not in fixture
+    genres = parse_genre_list(
+        Page(
+            path="/xml/list_category3?x",
+            url="https://tabelog.com/x",
+            html=fixture,
+            fetched_via="direct",
+        )
+    )
+    assert [(g.name, g.code) for g in genres] == [("ジャンル1", "GENRE1"), ("ジャンル2", "GENRE2")]
+    assert 'name="すべて" optval="0"' in fixture  # the form's own "all" entry is kept
+
+
+def test_a_genre_list_can_be_cut_short() -> None:
+    fixture = synthesize_genre_list(REAL_GENRES, Options(items=2))
+
+    assert fixture.count("<item ") == 2

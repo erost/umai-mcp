@@ -156,6 +156,7 @@ async def test_both_tools_are_listed_with_enum_schemas() -> None:
         "search_restaurants",
         "find_locations",
         "get_restaurant_details",
+        "list_genres",
         "search_around_point",
     }
     search = tools["search_restaurants"]
