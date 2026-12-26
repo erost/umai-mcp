@@ -28,6 +28,27 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 - **`get_restaurant_details`**: one restaurant's details, by the `id` or the URL a search returned
   (see [Restaurant details](#restaurant-details)).
 
+### Choosing a search
+
+The tools' descriptions tell the model which search fits; it follows the request and the reply, since it
+cannot know beforehand whether a solver is set.
+
+| | `search_restaurants` | `search_around_point` |
+|---|---|---|
+| Where | A name on tabelog.com's place tree (station, area, city, town) or its codes | Coordinates: the user's position, a landmark, an address, a shop |
+| Genre | Its own slugs | Japanese names from `list_genres` (not interchangeable, never converted) |
+| Lunch, station `radius`, `review_count` / `new_open` sorts | Yes | No |
+| Distance | `radius` around a station (300 to 10000 m) | `distance` 100 to 5000 m, `distance_m` on each result; a box, not a circle, not nearest first |
+
+- A place-tree name given only as "near" the user, where both fit: the model asks which search the
+  user wants. A landmark, an address or a shop goes straight to the coordinates.
+- `status: partial` (some requested criteria were not applied): the model tells the user which, and
+  may offer the point search only with coordinates and only for a genre, the `standard` / `ranking` sort
+  or a dinner budget, never for lunch, `radius`, `review_count` or `new_open`.
+- `tabelog_blocked` on page 1: the model says the search failed and may offer the point search with
+  coordinates. On a later page it says that page could not be retrieved and offers to try again: a
+  point search is a different box in a different order and cannot continue the list.
+
 ### Restaurant details
 
 `get_restaurant_details` takes `restaurant`: an id such as `13000001`, or the restaurant's

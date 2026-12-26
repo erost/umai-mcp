@@ -8,7 +8,7 @@ from structlog.testing import capture_logs
 
 from umai_mcp import __version__
 from umai_mcp.config import ConfigurationError, Settings
-from umai_mcp.server import SERVER_NAME, create_server, transport_security
+from umai_mcp.server import INSTRUCTIONS, SERVER_NAME, create_server, transport_security
 from umai_mcp.tabelog.catalogue_store import FILE_NAME
 from umai_mcp.tabelog.client import TabelogClient
 
@@ -99,3 +99,13 @@ def test_transport_security_is_always_enabled() -> None:
     assert security.enable_dns_rebinding_protection
     assert security.allowed_hosts == ["mcp.example.com"]
     assert security.allowed_origins == ["https://app.example"]
+
+
+def test_the_instructions_route_between_the_searches() -> None:
+    instructions = " ".join(INSTRUCTIONS.split())
+
+    for fact in ("search_restaurants", "search_around_point", "list_genres", "coordinates"):
+        assert fact in instructions
+    assert "A place by name" in instructions
+    for word in ("cloudflare", "solver", "challenge"):
+        assert word not in instructions.lower()

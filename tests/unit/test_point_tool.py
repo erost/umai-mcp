@@ -498,3 +498,30 @@ async def test_the_tools_are_described_with_the_genre_guidance() -> None:
             assert word not in description.lower()
     assert "genre" in tools["search_around_point"].input_schema["properties"]
     assert tools["list_genres"].input_schema.get("properties", {}) == {}
+
+
+@pytest.mark.anyio
+async def test_the_point_description_routes_and_states_its_limits() -> None:
+    async with Client(create_server(Settings())) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    description = " ".join((tools["search_around_point"].description or "").split())
+    for fact in (
+        "place tree",
+        "`search_restaurants`",
+        "`meal`",
+        "`radius`",
+        "`review_count`",
+        "`new_open`",
+        "not a circle",
+        "beyond `distance`",
+        "not nearest first",
+        "`list_genres`",
+        "slugs",
+        "never converted",
+        "landmark, an address or a shop needs no question",
+    ):
+        assert fact in description
+    assert "which also takes a genre" not in description
+    for word in ("cloudflare", "solver", "challenge", "captcha"):
+        assert word not in description.lower()
