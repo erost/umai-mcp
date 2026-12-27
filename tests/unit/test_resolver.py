@@ -313,6 +313,36 @@ async def test_repeat_lookup_sends_no_request() -> None:
 
 
 @pytest.mark.anyio
+async def test_a_qualified_name_resolved_twice_sends_one_suggestion_request() -> None:
+    site = Site()
+    async with resolving(site) as resolver:
+        first = await resolver.resolve(TOKYO, "町1(東京都 区9)")
+        second = await resolver.resolve(TOKYO, "町1(東京都 区9)")
+
+    assert isinstance(first, NotFound)
+    assert second == first
+    assert site.suggested == ["町1"]
+
+
+@pytest.mark.anyio
+async def test_a_stale_suggestion_row_is_pruned_on_the_next_fetch() -> None:
+    site, clock = Site(), Clock()
+    store = CatalogueStore.open(None)
+    client = TabelogClient(
+        Settings(cache_ttl=0), transport=httpx2.MockTransport(site), sleep=no_sleep
+    )
+    async with client:
+        resolver = LocationResolver(client, store, max_age=MAX_AGE, clock=clock)
+        await resolver.resolve(TOKYO, "テスト1駅")
+        clock.now += MAX_AGE
+        await resolver.resolve(TOKYO, "テスト2駅")
+
+    assert store.suggestions("テスト1駅") is None
+    assert store.suggestions("テスト2駅") is not None
+    store.close()
+
+
+@pytest.mark.anyio
 async def test_alternative_sent_back_with_its_kind() -> None:
     site = Site()
     async with resolving(site) as resolver:

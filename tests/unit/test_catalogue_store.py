@@ -195,6 +195,17 @@ def test_a_path_is_kept_when_the_place_is_suggested_again(store: CatalogueStore)
     assert stored[1] == 300.0
 
 
+def test_prune_suggestions_removes_only_the_stale_rows(store: CatalogueStore) -> None:
+    store.set_suggestions("町1", TOWNS, at=100.0)
+    store.set_suggestions("町2", TOWNS, at=300.0)
+
+    removed = store.prune_suggestions(before=200.0)
+
+    assert removed == 1
+    assert store.suggestions("町1") is None
+    assert store.suggestions("町2") is not None
+
+
 def test_a_current_file_without_the_resolver_tables_gains_them(tmp_path: Path) -> None:
     CatalogueStore.open(tmp_path).close()
     with sqlite3.connect(tmp_path / FILE_NAME) as db:  # as written before this change
