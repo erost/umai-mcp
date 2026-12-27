@@ -178,7 +178,8 @@ class LocationResolver:
 
     def _cached(self, query: str) -> tuple[list[SuggestedPlace] | None, bool]:
         """Return fresh cached candidates, and whether they are the query's own suggestions."""
-        stored = self._store.suggestions(query)
+        # A qualified name asks for its base name, so its suggestions are stored under the base.
+        stored = self._store.suggestions(split_qualifier(query)[0])
         if stored is not None and self._fresh(stored[1]):
             return stored[0], True
         named = [p for p in self._store.places_named(query) if self._fresh(p.learnt_at)]
@@ -202,8 +203,10 @@ class LocationResolver:
             for entry in answer.suggest_result
             if entry.type in TYPE_KINDS
         ]
-        self._store.set_suggestions(text, places, at=self._clock())
+        now = self._clock()
+        self._store.set_suggestions(text, places, at=now)
         stored = self._store.suggestions(text)
+        self._store.prune_suggestions(now - self._max_age)
         return stored[0] if stored is not None else []
 
     # --- matching -------------------------------------------------------------

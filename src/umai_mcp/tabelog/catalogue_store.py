@@ -239,6 +239,12 @@ class CatalogueStore:
                 [(p.type, p.id, p.name, normalize_text(p.name), at) for p in places],
             )
 
+    def prune_suggestions(self, before: float) -> int:
+        """Delete the suggestions fetched at or before `before`; return how many were removed."""
+        with self._db:
+            cursor = self._db.execute("DELETE FROM suggestions WHERE fetched_at <= ?", (before,))
+        return cursor.rowcount
+
     def places_named(self, normalised: str) -> list[SuggestedPlace]:
         """Return the places whose normalised full name is `normalised`."""
         cursor = self._db.execute(
