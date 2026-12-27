@@ -206,6 +206,21 @@ def test_prune_suggestions_removes_only_the_stale_rows(store: CatalogueStore) ->
     assert store.suggestions("町2") is not None
 
 
+def test_pruning_uses_the_suggestions_index_on_a_file_from_before_it(tmp_path: Path) -> None:
+    CatalogueStore.open(tmp_path).close()
+    with sqlite3.connect(tmp_path / FILE_NAME) as db:
+        db.execute("DROP INDEX IF EXISTS suggestions_fetched")
+    db.close()
+
+    CatalogueStore.open(tmp_path).close()  # opening adds the missing index
+    with sqlite3.connect(tmp_path / FILE_NAME) as db:
+        plan = db.execute(
+            "EXPLAIN QUERY PLAN DELETE FROM suggestions WHERE fetched_at <= ?", (100.0,)
+        ).fetchall()
+
+    assert any("suggestions_fetched" in row[3] for row in plan)
+
+
 def test_a_current_file_without_the_resolver_tables_gains_them(tmp_path: Path) -> None:
     CatalogueStore.open(tmp_path).close()
     with sqlite3.connect(tmp_path / FILE_NAME) as db:  # as written before this change
