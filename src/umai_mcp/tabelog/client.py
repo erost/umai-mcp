@@ -12,7 +12,9 @@ suggestions and the search form's redirects, without the solver
 import fnmatch
 import json
 import time
+import zlib
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from http import HTTPStatus
 from types import TracebackType
 from typing import Self
@@ -35,7 +37,7 @@ from umai_mcp.tabelog.errors import (
     ParseError,
     UpstreamError,
 )
-from umai_mcp.tabelog.models import Page
+from umai_mcp.tabelog.models import FetchedVia, Page
 
 BASE_URL = "https://tabelog.com"
 USER_AGENT = f"umai-mcp/{__version__} (+https://github.com/erost/umai-mcp)"
@@ -60,13 +62,24 @@ CHALLENGE_MARKERS = ("<title>Just a moment...</title>", "/cdn-cgi/challenge-plat
 
 BLOCKED = "blocked by a Cloudflare challenge"
 
-CACHE_MAX_ENTRIES = 128
+CACHE_MAX_BYTES = 16 * 1024 * 1024
+"""Most compressed page text the cache holds; the oldest-inserted entry is dropped first."""
 CLEARANCE_FALLBACK_SECONDS = 30 * 60.0
 """Lifetime of solver clearance whose `cf_clearance` cookie has no expiry."""
 SOLVER_TIMEOUT_MARGIN = 5.0
 """Seconds added to the solver's solve timeout for the HTTP call around it."""
 
 log: structlog.typing.FilteringBoundLogger = structlog.get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedPage:
+    """One cached page: its expiry, metadata and `zlib`-compressed HTML text."""
+
+    expires_at: float
+    url: str
+    fetched_via: FetchedVia
+    html: bytes
 
 
 class Clearance(BaseModel):
@@ -149,7 +162,8 @@ class TabelogClient:
         self._sleep = sleep
         self._lock = anyio.Lock()
         self._last_start: float | None = None
-        self._cache: dict[str, tuple[float, Page]] = {}
+        self._cache: dict[str, _CachedPage] = {}
+        self._cache_bytes = 0
         self._clearance: Clearance | None = None
         self._http = httpx2.AsyncClient(
             base_url=BASE_URL,
@@ -288,20 +302,39 @@ class TabelogClient:
         entry = self._cache.get(path)
         if entry is None:
             return None
-        expires_at, page = entry
-        if self._clock() >= expires_at:
-            del self._cache[path]
+        if self._clock() >= entry.expires_at:
+            self._drop(path)
             return None
         log.debug("tabelog.cache_hit", path=path)
-        return page
+        return Page(
+            path=path,
+            url=entry.url,
+            html=zlib.decompress(entry.html).decode(),
+            fetched_via=entry.fetched_via,
+        )
 
     def _remember(self, page: Page) -> None:
         if self._settings.cache_ttl == 0:
             return
-        self._cache.pop(page.path, None)
-        self._cache[page.path] = (self._clock() + self._settings.cache_ttl, page)
-        while len(self._cache) > CACHE_MAX_ENTRIES:
-            del self._cache[next(iter(self._cache))]
+        html = zlib.compress(page.html.encode())
+        if len(html) > CACHE_MAX_BYTES:
+            self._drop(page.path)
+            return
+        self._drop(page.path)
+        self._cache[page.path] = _CachedPage(
+            expires_at=self._clock() + self._settings.cache_ttl,
+            url=page.url,
+            fetched_via=page.fetched_via,
+            html=html,
+        )
+        self._cache_bytes += len(html)
+        while self._cache_bytes > CACHE_MAX_BYTES:
+            self._drop(next(iter(self._cache)))
+
+    def _drop(self, path: str) -> None:
+        entry = self._cache.pop(path, None)
+        if entry is not None:
+            self._cache_bytes -= len(entry.html)
 
     # --- pacing ---------------------------------------------------------------
 

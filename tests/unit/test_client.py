@@ -1,4 +1,5 @@
 import json
+import zlib
 from collections.abc import Callable, Coroutine
 from pathlib import Path
 
@@ -23,6 +24,7 @@ CHALLENGE_HTML = (Path(__file__).parents[1] / "fixtures/html/cloudflare_challeng
 SOLVER_URL = "http://solver:8191"
 SOLVER_UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0 Safari/537.36"
 WALL_START = 1_800_000_000.0
+PAGE_HTML = "<html lang='ja'></html>"
 
 type Handler = (
     Callable[[httpx2.Request], httpx2.Response]
@@ -65,7 +67,7 @@ class Recorder:
         return response
 
 
-def ok(html: str = "<html lang='ja'></html>") -> httpx2.Response:
+def ok(html: str = PAGE_HTML) -> httpx2.Response:
     return httpx2.Response(200, text=html)
 
 
@@ -340,8 +342,9 @@ async def test_zero_ttl_disables_cache() -> None:
 
 
 @pytest.mark.anyio
-async def test_oldest_entry_is_evicted_at_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(client_module, "CACHE_MAX_ENTRIES", 2)
+async def test_oldest_entry_is_evicted_at_the_byte_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    size = len(zlib.compress(PAGE_HTML.encode()))
+    monkeypatch.setattr(client_module, "CACHE_MAX_BYTES", 2 * size + size // 2)
     site = Recorder(ok())
 
     async with make_client(site) as client:
@@ -349,6 +352,55 @@ async def test_oldest_entry_is_evicted_at_the_cap(monkeypatch: pytest.MonkeyPatc
             await client.fetch_page(path)
 
     assert [request.url.path for request in site.requests] == ["/a/", "/b/", "/c/", "/a/"]
+
+
+@pytest.mark.anyio
+async def test_a_compressible_page_is_kept_within_a_small_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    html = "<html>" + "a" * 100_000 + "</html>"
+    monkeypatch.setattr(client_module, "CACHE_MAX_BYTES", 1000)
+    site = Recorder(ok(html))
+
+    async with make_client(site) as client:
+        first = await client.fetch_page("/tokyo/")
+        second = await client.fetch_page("/tokyo/")
+
+    assert len(site.requests) == 1
+    assert second == first
+
+
+@pytest.mark.anyio
+async def test_a_page_larger_than_the_budget_is_not_cached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client_module, "CACHE_MAX_BYTES", 1)
+    site = Recorder(ok())
+
+    async with make_client(site) as client:
+        first = await client.fetch_page("/tokyo/")
+        second = await client.fetch_page("/tokyo/")
+
+    assert len(site.requests) == 2
+    assert second == first
+
+
+@pytest.mark.anyio
+async def test_an_expired_entry_releases_its_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    size = len(zlib.compress(PAGE_HTML.encode()))
+    monkeypatch.setattr(client_module, "CACHE_MAX_BYTES", 2 * size)
+    site, time = Recorder(ok()), FakeTime()
+
+    async with make_client(site, time=time) as client:
+        for path in ("/a/", "/b/"):
+            await client.fetch_page(path)
+        time.now += 601
+        await client.fetch_page("/a/")  # expired: dropped, then fetched again
+        await client.fetch_page("/c/")  # drops the oldest remaining entry, /b/
+        await client.fetch_page("/a/")  # still cached
+        await client.fetch_page("/c/")  # still cached
+
+    assert [request.url.path for request in site.requests] == ["/a/", "/b/", "/a/", "/c/"]
 
 
 @pytest.mark.anyio
