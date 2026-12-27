@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS suggestions (
     entries TEXT NOT NULL,
     fetched_at REAL NOT NULL
 );
+CREATE INDEX IF NOT EXISTS suggestions_fetched ON suggestions (fetched_at);
 CREATE TABLE IF NOT EXISTS places (
     type TEXT NOT NULL,
     id TEXT NOT NULL,
