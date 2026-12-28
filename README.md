@@ -11,8 +11,6 @@ An unofficial [MCP](https://modelcontextprotocol.io) server to search restaurant
 > client. Do not run it as a shared or commercial service, or to redistribute tabelog.com's data:
 > see [Scope and fair use](#scope-and-fair-use).
 
-> Early stage: five tools so far: a restaurant search, a search around coordinates, the genres that search takes, a location lookup and a restaurant's details.
-
 ## Tools
 
 - **`search_restaurants`**: restaurants in a prefecture, optionally narrowed to a place and a
@@ -315,6 +313,76 @@ with the catalogue on the named volume `umai-mcp-data`:
 docker compose up -d
 IMAGE=umai-mcp:dev docker compose up -d   # with a local `mise run docker:build`
 ```
+
+#### Public endpoint
+
+Hosted agents, such as Claude on the web, can only connect to an MCP server that is reachable
+from the internet. umai-mcp has no authentication of its own: **do not expose it directly**, put
+an authenticating proxy in front of it.
+
+The example below uses [mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy), which supports
+common OIDC providers, with a
+[GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app),
+and allows a single GitHub user. Keep it to yourself: see [Scope and fair use](#scope-and-fair-use).
+
+Replace `umai.example.xyz` and `your-github-username` with your own, and set
+`UMAI_GITHUB_CLIENT_ID` and `UMAI_GITHUB_CLIENT_SECRET` in a `.env` file next to the compose file
+(do not commit it).
+
+```yaml
+name: umai-mcp
+
+services:
+  umai-mcp:
+    container_name: umai-mcp
+    image: ghcr.io/erost/umai-mcp:0.1.0
+    environment:
+      - UMAI_MCP_TRANSPORT=streamable-http
+      - 'UMAI_MCP_ALLOWED_HOSTS=["umai-mcp:*","umai.example.xyz"]'
+      - 'UMAI_MCP_ALLOWED_ORIGINS=["https://umai.example.xyz","http://localhost:*","http://127.0.0.1:*","http://[::1]:*"]'
+    volumes:
+      - ./umai-mcp/data:/data  # must be writable by uid 10001, see below
+    networks:
+      - umai-internal
+    restart: unless-stopped
+
+  mcp-auth-proxy:
+    container_name: umai-proxy
+    image: ghcr.io/sigbit/mcp-auth-proxy:2.11.5
+    depends_on:
+      - umai-mcp
+    ports:
+      - "127.0.0.1:33333:33333"
+    volumes:
+      - ./umai-proxy/data:/data
+    command:
+      - "--external-url=https://umai.example.xyz"
+      - "--listen=:33333"
+      - "--no-auto-tls=true"
+      - "--github-client-id=${UMAI_GITHUB_CLIENT_ID}"
+      - "--github-client-secret=${UMAI_GITHUB_CLIENT_SECRET}"
+      - "--github-allowed-users=your-github-username"
+      - "http://umai-mcp:8000"
+    networks:
+      - umai-internal
+    restart: unless-stopped
+
+networks:
+  umai-internal:
+    name: umai-mcp-internal
+```
+
+The catalogue is in `./umai-mcp/data`, so it is easy to back up. The server runs as uid 10001 and
+must be able to write there; on Linux, create the directory before the first start:
+
+```sh
+mkdir -p umai-mcp/data
+sudo chown -R 10001 umai-mcp/data
+```
+
+The proxy serves plain HTTP here (`--no-auto-tls`), so something in front of it must terminate
+TLS. A [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/) does this without opening
+any inbound port; it requires a domain. Point it at the proxy, never at umai-mcp itself.
 
 ### Cloudflare challenges
 
