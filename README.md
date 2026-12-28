@@ -282,7 +282,7 @@ Released images are published to GHCR from version tags (`X.Y.Z` and `X.Y`; ther
 Streamable HTTP (the image default) on `http://localhost:8000/mcp`:
 
 ```sh
-docker run --rm -p 127.0.0.1:8000:8000 -v umai-mcp-data:/data ghcr.io/erost/umai-mcp:0.1.0
+docker run --rm -p 127.0.0.1:8000:8000 -v umai-mcp-data:/data ghcr.io/erost/umai-mcp:0.1.1
 ```
 
 stdio, for MCP clients that launch the server themselves:
@@ -294,7 +294,7 @@ stdio, for MCP clients that launch the server themselves:
       "command": "docker",
       "args": [
         "run", "-i", "--rm", "-e", "UMAI_MCP_TRANSPORT=stdio",
-        "-v", "umai-mcp-data:/data", "ghcr.io/erost/umai-mcp:0.1.0"
+        "-v", "umai-mcp-data:/data", "ghcr.io/erost/umai-mcp:0.1.1"
       ]
     }
   }
@@ -335,7 +335,7 @@ name: umai-mcp
 services:
   umai-mcp:
     container_name: umai-mcp
-    image: ghcr.io/erost/umai-mcp:0.1.0
+    image: ghcr.io/erost/umai-mcp:0.1.1
     environment:
       - UMAI_MCP_TRANSPORT=streamable-http
       - 'UMAI_MCP_ALLOWED_HOSTS=["umai-mcp:*","umai.example.xyz"]'

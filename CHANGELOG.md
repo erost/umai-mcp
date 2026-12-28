@@ -5,6 +5,27 @@ All notable changes to umai-mcp are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); until 1.0.0 a minor version may change
 tools, arguments or settings.
 
+## [0.1.1] - 2026-12-28
+
+No changes to tools, arguments or settings.
+
+### Changed
+
+- The in-memory page cache compresses pages and is capped by size (16 MiB of compressed text)
+  instead of by count (128 pages), to bound the memory it uses.
+- Updated dependencies: `mcp` 2.4.1 and `httpx2` 2.18.2.
+
+### Fixed
+
+- A qualified place name now reuses the cached suggestions for its base name instead of asking
+  tabelog.com again.
+- Expired suggestions are removed from the location catalogue instead of piling up.
+
+### Documentation
+
+- The README shows how to expose the server to hosted agents behind an authenticating proxy, with a
+  Docker Compose example.
+
 ## [0.1.0] - 2026-12-26
 
 First release: an unofficial MCP server to search restaurants on tabelog.com, over `stdio` or
@@ -56,4 +77,5 @@ Streamable HTTP, published as a multi-architecture image (`ghcr.io/erost/umai-mc
 - Structured logs on stderr only (`UMAI_MCP_LOG_LEVEL`, `UMAI_MCP_LOG_FORMAT`); nothing is written
   to stdout, which carries the `stdio` transport.
 
+[0.1.1]: https://github.com/erost/umai-mcp/releases/tag/v0.1.1
 [0.1.0]: https://github.com/erost/umai-mcp/releases/tag/v0.1.0
